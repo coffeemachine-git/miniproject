@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#FFFFFF" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <title>CardioPatch</title>
+  <link rel="stylesheet" href="/css/mobile.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span id="connDot" class="brand-dot"></span>
+        <span class="brand-title">CardioPatch</span>
+        <span id="connLabel" class="brand-sub">Connecting…</span>
+      </div>
+      <div class="top-right">
+        <span id="sqaPill" class="pill green">98%</span>
+        <span id="batPill" class="pill neutral">
+          <svg class="ico-sm" viewBox="0 0 24 14" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="1" y="2" width="19" height="10" rx="2.5" />
+            <rect x="3" y="4" width="14" height="6" rx="1" fill="currentColor" stroke="none" />
+            <path d="M22 5v4" stroke-linecap="round" />
+          </svg>
+          <span id="batVal">94%</span>
+        </span>
+      </div>
+    </header>
+
+    <div id="criticalBanner" class="alert-banner critical">
+      <div class="alert-text">
+        <strong id="criticalTitle">Critical</strong>
+        <span id="criticalSub"></span>
+      </div>
+      <button id="ackCriticalBtn" class="btn sm danger">Dismiss</button>
+    </div>
+
+    <div id="adhesionBanner" class="alert-banner warning">
+      <div class="alert-text">
+        <strong>Check Patch</strong>
+        <span id="adhesionSub">Poor electrode contact</span>
+      </div>
+    </div>
+
+    <main class="main-content">
+      <!-- LIVE -->
+      <section id="tab-monitor" class="tab-panel active">
+        <div class="card scope-card">
+          <div class="card-header">
+            <span class="card-title">ECG</span>
+            <span id="rhythmPill" class="pill green">NSR</span>
+          </div>
+          <div class="scope-wrap">
+            <canvas id="ecgCanvas" class="ecg-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="vitals-grid">
+          <div class="vital-card">
+            <div class="vital-label">
+              <span class="vital-k">
+                <svg id="heartIcon" class="heart-icon" viewBox="0 0 20 20" fill="currentColor">
+                  <path d="M10 17.5s-6.5-4.3-6.5-9A3.8 3.8 0 0 1 10 5.9 3.8 3.8 0 0 1 16.5 8.5c0 4.7-6.5 9-6.5 9Z" />
+                </svg>
+                Heart Rate
+              </span>
+            </div>
+            <div class="vital-row">
+              <span id="hrVal" class="vital-value">72</span>
+              <span class="vital-unit">BPM</span>
+            </div>
+            <div id="hrRangeSub" class="vital-sub">72–72</div>
+          </div>
+
+          <div class="vital-card">
+            <div class="vital-label">
+              <span class="vital-k">
+                <svg class="vital-ico violet" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M2 10h3l2-5 3 10 2.5-7 2 2H18" />
+                </svg>
+                HRV
+              </span>
+            </div>
+            <div class="vital-row">
+              <span id="hrvVal" class="vital-value">32</span>
+              <span class="vital-unit">ms</span>
+            </div>
+            <div class="vital-sub">RMSSD</div>
+          </div>
+
+          <div class="vital-card">
+            <div class="vital-label">
+              <span class="vital-k">
+                <svg class="vital-ico blue" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M4 10h12M13 6l4 4-4 4" />
+                </svg>
+                R-R
+              </span>
+            </div>
+            <div class="vital-row">
+              <span id="rrMsVal" class="vital-value">833</span>
+              <span class="vital-unit">ms</span>
+            </div>
+            <div class="vital-sub">Interval</div>
+          </div>
+
+          <div class="vital-card">
+            <div class="vital-label">
+              <span class="vital-k">
+                <svg class="vital-ico green" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M4 14v-3M8 14V8M12 14V5M16 14V9" />
+                </svg>
+                Signal
+              </span>
+            </div>
+            <div class="vital-row">
+              <span id="sqaVal" class="vital-value">98</span>
+              <span class="vital-unit">%</span>
+            </div>
+            <div id="sqaSub" class="vital-sub">Clean</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Autoencoder</span>
+            <span id="aeStatePill" class="pill green">Normal</span>
+          </div>
+          <div class="scope-wrap soft">
+            <canvas id="aeCanvas" class="ae-canvas"></canvas>
+          </div>
+          <div class="mae-bar-track">
+            <div id="maeBarFill" class="mae-bar-fill"></div>
+            <div id="maeThreshMark" class="mae-thresh-marker" title="Threshold"></div>
+          </div>
+          <div class="ae-metrics">
+            <span>MAE <strong id="maeVal">0.018</strong></span>
+            <span>&theta; <strong id="thetaVal">0.052</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ALERTS -->
+      <section id="tab-triage" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Triage</span>
+            <span id="suppressPctPill" class="pill neutral">0% filtered</span>
+          </div>
+          <div class="triage-grid">
+            <div class="triage-box retain">
+              <div id="cntRetain" class="num">0</div>
+              <div class="lbl">Retain</div>
+            </div>
+            <div class="triage-box defer">
+              <div id="cntDefer" class="num">0</div>
+              <div class="lbl">Defer</div>
+            </div>
+            <div class="triage-box suppress">
+              <div id="cntSuppress" class="num">0</div>
+              <div class="lbl">Suppress</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Events</span>
+            <button id="clearEventsBtn" class="text-btn">Clear</button>
+          </div>
+          <div id="eventList" class="event-list">
+            <div class="empty-state">No alerts</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- DEVICE -->
+      <section id="tab-report" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Connection</span>
+          </div>
+          <div class="connect-grid">
+            <button id="btnConnectBle" class="btn primary">Pair BLE</button>
+            <button id="btnConnectSim" class="btn subtle">Simulator</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>Stream</span>
+              <strong id="modeHint">Live</strong>
+            </div>
+            <div class="seg-control">
+              <button id="modeEventBtn" class="seg-btn">Low Power</button>
+              <button id="modeLiveBtn" class="seg-btn active">Live</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-head">
+              <span>Sensitivity (&theta;)</span>
+              <strong id="thetaSliderVal">0.0517</strong>
+            </div>
+            <input id="thetaSlider" type="range" min="0.015" max="0.140" step="0.001" value="0.0517" />
+          </div>
+        </div>
+
+        <div class="card action-card">
+          <button id="exportPdfBtn" class="btn tint full">Export PDF</button>
+          <button id="resetSessionBtn" class="text-btn danger full">Reset Session</button>
+        </div>
+
+        <div class="privacy-foot">
+          <svg class="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M5 7V5a3 3 0 0 1 6 0v2h1a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z" />
+          </svg>
+          <span>On-device processing</span>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="monitor">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />
+        </svg>
+        <span>Live</span>
+      </button>
+      <button class="nav-item" data-tab="triage">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+        <span>Alerts</span>
+        <span id="triageBadge" class="nav-badge">0</span>
+      </button>
+      <button class="nav-item" data-tab="report">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="7" x2="20" y2="7" />
+          <circle cx="9" cy="7" r="2.2" fill="#FFFFFF" />
+          <line x1="4" y1="17" x2="20" y2="17" />
+          <circle cx="15" cy="17" r="2.2" fill="#FFFFFF" />
+        </svg>
+        <span>Device</span>
+      </button>
+    </nav>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
