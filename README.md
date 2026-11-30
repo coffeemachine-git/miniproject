@@ -54,6 +54,7 @@ Because you often want to flash and validate real on-device ESP32 firmware befor
 | [web/](web/index.html) | Mobile-first Web Bluetooth companion PWA (`protocol.js`, `transport.js`, `ecg_synthesizer.js`, `app.js`, `charts.js`, `pdf_report.js`) |
 | [testbench/](testbench/server.mjs) | Zero-dependency Node.js HTTP + RFC 6455 WebSocket server, hardware-free `/workbench` console, bit-matched JS detector (`esp32_detector_sim.mjs`), and `run_benchmarks.mjs` |
 | [training/](training/train_int8_autoencoder.mjs) | QAT INT8 autoencoder trainers (`train_int8_autoencoder.mjs` in Node.js; `train_mitbih_tflite.py` for MIT-BIH + TFLite Micro) |
+| [TINYML_TRAINING_GUIDE.md](TINYML_TRAINING_GUIDE.md) | Guide to training ESP32-S3 TinyML models on PhysioNet databases (`mitdb`, `afdb`, `ptb-xl`, `nstdb`) with De Chazal `DS1`/`DS2` splits and causal 250 Hz DSP |
 | [HARDWARE_BOM.md](HARDWARE_BOM.md) | ~$10–$18 hardware BOM, AD8232 3.3V wiring pinouts, electrode placement, and electrical safety warnings |
 
 ---
@@ -314,6 +315,7 @@ pio run -e esp32s3_hil_serial -t upload
   ```powershell
   python training/train_mitbih_tflite.py
   ```
+- **Full Clinical Training & Runtime Guide:** See [TINYML_TRAINING_GUIDE.md](TINYML_TRAINING_GUIDE.md) for PhysioNet dataset selection (`mitdb`, `afdb`, `nsrdb`, `nstdb`, `ptb-xl`, `incartdb`), ESP-DL vs. TFLite Micro (`esp-nn`), inter-patient `DS1`/`DS2` splitting, causal 250 Hz DSP alignment, and Phone BLE CSV validation.
 
 ---
 
