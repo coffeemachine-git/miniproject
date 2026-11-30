@@ -204,3 +204,24 @@ After flashing your retrained weights to the ESP32-S3 (`pio run -e esp32s3_patch
 1. Export 30–60 second strips from unseen test patients (e.g., held-out `Icentia11k` or `MIT-BIH DS2`, at `250 Hz`, scaled in **mV**, 1 value per line) as `.csv` files.
 2. Open the CardioPatch mobile web app, pair over BLE to **`CardioPatch-S3`**, go to **Device → Phone → ESP32 Test Data (BLE) → CSV File**, and load a `.csv` strip.
 3. Tap **Start Streaming → ESP32** and monitor the **Live** tab, **Alerts** tab, and USB Serial (`115200` baud) to confirm on-chip MAE, Core 1 inference latency, and `RETAIN` / `DEFER` / `SUPPRESS` decisions match your offline Python INT8 evaluation.
+
+---
+
+## 5. Run Phase 3 Training Now (Google Colab or Local CLI)
+
+The ready-to-run **PTB-XL QAT INT8 trainer** ([`training/train_ptbxl_int8.py`](training/train_ptbxl_int8.py)) implements the entire pipeline above—official `strat_fold` patient splits (Folds 1–8 / 9 / 10), firmware-matched causal 250 Hz biquads, PyTorch FP32 → symmetric INT8 QAT, Fold 9 ROC calibration, zero-shot MIT-BIH `DS2` validation, and direct export to `model_weights.h`, `model_weights.json`, and Fold 10 Phone BLE `.csv` strips.
+
+### Option A — One-Click Training on Google Colab (Recommended, Free T4 GPU)
+- **Open Notebook in Colab:** [Launch `CardioPatch_PTBXL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_Colab.ipynb) (file: [`training/CardioPatch_PTBXL_Colab.ipynb`](training/CardioPatch_PTBXL_Colab.ipynb))
+- Set `Runtime → Change runtime type → T4 GPU`, run all 5 cells (~5–8 minutes), and download `cardiopatch_ptbxl_int8_artifacts.zip`.
+- Copy `model_weights.h` → [`firmware/esp32s3_ecg_detector/src/detector/model_weights.h`](firmware/esp32s3_ecg_detector/src/detector/model_weights.h) and `model_weights.json` → [`testbench/model_weights.json`](testbench/model_weights.json), then run `node testbench/run_benchmarks.mjs`.
+
+### Option B — Local Python CLI
+```powershell
+pip install torch wfdb scipy scikit-learn pandas
+python training/train_ptbxl_int8.py `
+  --ptbxl-dir path/to/ptb-xl-1.0.3 `
+  --out-dir artifacts_ptbxl `
+  --eval-mitbih `
+  --export-csv-dir artifacts_ptbxl/phone_test_csvs
+```
