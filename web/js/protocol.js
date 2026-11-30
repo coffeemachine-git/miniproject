@@ -144,3 +144,23 @@ export function encodeThetaCmd(theta) {
 export function encodeResetCountersCmd() {
   return new Uint8Array([0x04]);
 }
+
+export function encodeInputSourceCmd(bleInject) {
+  return new Uint8Array([0x05, bleInject ? 1 : 0]);
+}
+
+export function encodeEcgInjectBurst(adcSamples, leadOff = false) {
+  const rawLen = adcSamples ? adcSamples.length : 0;
+  if (rawLen <= 0) return new Uint8Array(0);
+  const count = Math.max(1, Math.min(25, rawLen));
+  const buf = new Uint8Array(3 + count * 2);
+  buf[0] = 0x06;
+  buf[1] = leadOff ? 1 : 0;
+  buf[2] = count;
+  for (let i = 0; i < count; i++) {
+    const v = Math.max(0, Math.min(4095, Math.round(adcSamples[i])));
+    buf[3 + i * 2] = v & 0xff;
+    buf[4 + i * 2] = (v >> 8) & 0xff;
+  }
+  return buf;
+}

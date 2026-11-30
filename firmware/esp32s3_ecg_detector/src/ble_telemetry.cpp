@@ -21,14 +21,17 @@ static inline void writeU32LE(uint8_t* p, uint32_t v) {
 
 class ServerCb : public NimBLEServerCallbacks {
 public:
-  explicit ServerCb(bool* connFlag) : connFlag_(connFlag) {}
+  ServerCb(bool* connFlag, DisconnectCallback onDisc)
+    : connFlag_(connFlag), onDisc_(std::move(onDisc)) {}
   void onConnect(NimBLEServer* /*pServer*/) override { *connFlag_ = true; }
   void onDisconnect(NimBLEServer* /*pServer*/) override {
     *connFlag_ = false;
+    if (onDisc_) onDisc_();
     NimBLEDevice::startAdvertising();
   }
 private:
   bool* connFlag_;
+  DisconnectCallback onDisc_;
 };
 
 class CmdCharCb : public NimBLECharacteristicCallbacks {
@@ -44,13 +47,13 @@ private:
   CmdCallback cb_;
 };
 
-void BleTelemetryServer::init(CmdCallback onCmd) {
+void BleTelemetryServer::init(CmdCallback onCmd, DisconnectCallback onDisconnect) {
   NimBLEDevice::init(BLE_DEVICE_NAME);
   NimBLEDevice::setMTU(512);
   NimBLEDevice::setPower(ESP_PWR_LVL_P3);
 
   NimBLEServer* server = NimBLEDevice::createServer();
-  server->setCallbacks(new ServerCb(&connected_));
+  server->setCallbacks(new ServerCb(&connected_, std::move(onDisconnect)));
 
   NimBLEService* svc = server->createService(BLE_SVC_UUID);
 

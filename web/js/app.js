@@ -4,7 +4,13 @@
 
 import { CardioTransport } from './transport.js';
 import { EcgScopeChart, AutoencoderChart } from './charts.js';
-import { encodePowerModeCmd, encodeThetaCmd, encodeResetCountersCmd } from './protocol.js';
+import {
+  encodePowerModeCmd,
+  encodeThetaCmd,
+  encodeResetCountersCmd,
+  encodeInputSourceCmd
+} from './protocol.js';
+import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js';
 import { exportClinicalPdfReport } from './pdf_report.js';
 
 const $ = (id) => document.getElementById(id);
@@ -243,6 +249,180 @@ function renderEventFeed() {
   });
 }
 
+// Phone -> ESP32 BLE Test Data Injector
+const phoneSynth = new EcgSynthesizer(2026);
+const injState = {
+  active: false,
+  sourceMode: 'synth', // 'synth' | 'csv'
+  humOn: false,
+  leadOffOn: false,
+  csvSamples: null,
+  csvIdx: 0,
+  timerId: null,
+  lastTickMs: 0,
+  sampleAcc: 0,
+  packetsSent: 0
+};
+
+function initInjectorPresets() {
+  const sel = $('injRhythmSelect');
+  sel.innerHTML = Object.values(RHYTHM_PRESETS)
+    .map((p) => `<option value="${p.id}">${p.name} (${p.defaultHr} BPM) — ${p.description}</option>`)
+    .join('');
+  sel.value = 'NSR';
+}
+initInjectorPresets();
+
+function parseEcgCsv(text) {
+  const lines = text.split(/\r?\n/);
+  const rows = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const parts = line.split(/[,;\t\s]+/).filter(Boolean);
+    const nums = parts.map((p) => Number(p)).filter((n) => Number.isFinite(n));
+    if (nums.length > 0 && nums.length === parts.length) {
+      rows.push(nums);
+    }
+  }
+  if (rows.length === 0) {
+    throw new Error('No numeric ECG samples found in CSV.');
+  }
+  const useSecondCol = rows.every((r) => r.length >= 2);
+  const rawVals = rows.map((r) => (useSecondCol ? r[1] : r[0]));
+
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (const v of rawVals) {
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+
+  const isAdc = minV >= 0 && maxV <= 4095 && maxV > 20;
+  const samples = new Uint16Array(rawVals.length);
+  for (let i = 0; i < rawVals.length; i++) {
+    const adc = isAdc ? rawVals[i] : 2048 + rawVals[i] * 600;
+    samples[i] = Math.max(0, Math.min(4095, Math.round(adc)));
+  }
+
+  return {
+    samples,
+    unitLabel: isAdc ? '12-bit ADC' : 'mV',
+    durationSec: (samples.length / 250).toFixed(1)
+  };
+}
+
+function updateInjectorUi() {
+  const isBle = transport.mode === 'ble';
+  const pill = $('injStatePill');
+  const toggleBtn = $('injToggleBtn');
+
+  $('injModeSynthBtn').classList.toggle('active', injState.sourceMode === 'synth');
+  $('injModeCsvBtn').classList.toggle('active', injState.sourceMode === 'csv');
+  $('injSynthControls').hidden = injState.sourceMode !== 'synth';
+  $('injCsvControls').hidden = injState.sourceMode !== 'csv';
+
+  $('injHumToggle').classList.toggle('active-toggle', injState.humOn);
+  $('injLeadOffToggle').classList.toggle('active-toggle', injState.leadOffOn);
+
+  toggleBtn.disabled = !isBle;
+  if (!isBle) {
+    pill.textContent = 'Pair BLE First';
+    pill.className = 'pill neutral';
+    toggleBtn.textContent = 'Start Streaming → ESP32';
+    toggleBtn.className = 'btn primary full';
+  } else if (injState.active) {
+    pill.textContent = 'Streaming';
+    pill.className = 'pill green';
+    toggleBtn.textContent = 'Stop Streaming (Return to ADC)';
+    toggleBtn.className = 'btn danger full';
+  } else {
+    pill.textContent = 'Hardware ADC';
+    pill.className = 'pill amber';
+    toggleBtn.textContent = 'Start Streaming → ESP32';
+    toggleBtn.className = 'btn primary full';
+  }
+}
+
+function nextInjectBatch(count) {
+  const batch = new Uint16Array(count);
+  let leadOff = false;
+  if (injState.sourceMode === 'csv' && injState.csvSamples && injState.csvSamples.length > 0) {
+    const arr = injState.csvSamples;
+    for (let i = 0; i < count; i++) {
+      batch[i] = arr[injState.csvIdx];
+      injState.csvIdx = (injState.csvIdx + 1) % arr.length;
+    }
+  } else {
+    for (let i = 0; i < count; i++) {
+      const s = phoneSynth.nextSample();
+      batch[i] = s.adc12bit;
+      if (s.leadOff) leadOff = true;
+    }
+  }
+  return { batch, leadOff };
+}
+
+function pushInjectSamples(count) {
+  const { batch, leadOff } = nextInjectBatch(count);
+  if (transport.sendEcgInjectBurst(batch, leadOff)) {
+    injState.packetsSent++;
+  }
+}
+
+function injTick() {
+  if (!injState.active || transport.mode !== 'ble') return;
+  const now = performance.now();
+  const elapsedMs = Math.min(250, Math.max(0, now - injState.lastTickMs));
+  injState.lastTickMs = now;
+  injState.sampleAcc += (elapsedMs * 250) / 1000;
+
+  while (injState.sampleAcc >= 25) {
+    injState.sampleAcc -= 25;
+    pushInjectSamples(25);
+  }
+  $('injStatusNote').textContent =
+    `Streaming 250 Hz -> ESP32 (${injState.packetsSent} bursts sent, chunk ${transport.bleInjectChunkSize} samples).`;
+}
+
+async function startInjection() {
+  if (transport.mode !== 'ble') return;
+  if (injState.sourceMode === 'csv' && (!injState.csvSamples || injState.csvSamples.length === 0)) {
+    alert('Please choose a 250 Hz CSV file first.');
+    return;
+  }
+
+  phoneSynth.setRhythm($('injRhythmSelect').value, true);
+  phoneSynth.powerline50Hz = injState.humOn ? 0.85 : 0.02;
+  phoneSynth.leadOff = injState.leadOffOn;
+  injState.csvIdx = 0;
+  injState.sampleAcc = 0;
+  injState.packetsSent = 0;
+  injState.lastTickMs = performance.now();
+  injState.active = true;
+
+  await transport.sendCommand(encodeInputSourceCmd(true));
+  // 200 ms pre-fill cushion (2 x 25 samples) so ESP32 ring buffer avoids initial underrun
+  pushInjectSamples(25);
+  pushInjectSamples(25);
+
+  clearInterval(injState.timerId);
+  injState.timerId = setInterval(injTick, 100);
+  updateInjectorUi();
+}
+
+function stopInjection(sendRevertCmd = true) {
+  clearInterval(injState.timerId);
+  injState.timerId = null;
+  injState.active = false;
+  if (sendRevertCmd && transport.mode === 'ble') {
+    transport.sendCommand(encodeInputSourceCmd(false)).catch(() => {});
+  }
+  $('injStatusNote').textContent =
+    'Streams 250 Hz ECG samples over BLE to test on-device detection. On the Arduino sketch, stream Normal Sinus (~6s) first so it learns its baseline template.';
+  updateInjectorUi();
+}
+
 // Transport
 const transport = new CardioTransport({
   onPacket(pkt) {
@@ -250,10 +430,15 @@ const transport = new CardioTransport({
     else if (pkt.type === 'telemetry') handleTelemetry(pkt);
     else if (pkt.type === 'diag') handleBeatDiag(pkt);
   },
-  onStatus({ state, label }) {
+  onStatus({ state, label, mode }) {
     $('connLabel').textContent = label;
     const dot = $('connDot');
     dot.className = 'brand-dot ' + (state === 'connected' ? 'connected' : (state === 'connecting' ? 'connecting' : ''));
+    if ((state !== 'connected' || mode !== 'ble') && injState.active) {
+      stopInjection(false);
+    } else {
+      updateInjectorUi();
+    }
   }
 });
 
@@ -268,17 +453,77 @@ $('clearEventsBtn').addEventListener('click', () => {
 });
 
 $('btnConnectSim').addEventListener('click', () => {
+  if (injState.active) stopInjection(false);
   transport.connectSimulator();
 });
 
 $('btnConnectBle').addEventListener('click', async () => {
   try {
+    if (injState.active) stopInjection(false);
     await transport.connectWebBluetooth();
   } catch (err) {
     alert(err.message || 'Bluetooth connection failed.');
-    transport.connectSimulator();
   }
 });
+
+$('injModeSynthBtn').addEventListener('click', () => {
+  injState.sourceMode = 'synth';
+  updateInjectorUi();
+});
+
+$('injModeCsvBtn').addEventListener('click', () => {
+  injState.sourceMode = 'csv';
+  updateInjectorUi();
+});
+
+$('injRhythmSelect').addEventListener('change', (e) => {
+  phoneSynth.setRhythm(e.target.value, true);
+});
+
+$('injMotionBtn').addEventListener('click', () => {
+  phoneSynth.triggerMotionBurst(3.5);
+});
+
+$('injHumToggle').addEventListener('click', () => {
+  injState.humOn = !injState.humOn;
+  phoneSynth.powerline50Hz = injState.humOn ? 0.85 : 0.02;
+  updateInjectorUi();
+});
+
+$('injLeadOffToggle').addEventListener('click', () => {
+  injState.leadOffOn = !injState.leadOffOn;
+  phoneSynth.leadOff = injState.leadOffOn;
+  updateInjectorUi();
+});
+
+$('injCsvFile').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = parseEcgCsv(text);
+    injState.csvSamples = parsed.samples;
+    injState.csvIdx = 0;
+    $('injCsvMeta').textContent =
+      `Loaded ${file.name}: ${parsed.samples.length} samples (${parsed.durationSec}s @ 250 Hz, detected ${parsed.unitLabel}). Loops continuously.`;
+  } catch (err) {
+    injState.csvSamples = null;
+    $('injCsvMeta').textContent = err.message || 'Failed to parse CSV.';
+  }
+});
+
+$('injToggleBtn').addEventListener('click', () => {
+  if (injState.active) {
+    stopInjection(true);
+  } else {
+    startInjection().catch((err) => {
+      stopInjection(false);
+      alert(err.message || 'Failed to start BLE ECG injection.');
+    });
+  }
+});
+
+updateInjectorUi();
 
 $('modeLiveBtn').addEventListener('click', () => {
   transport.sendCommand(encodePowerModeCmd(true));

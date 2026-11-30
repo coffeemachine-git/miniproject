@@ -3,10 +3,11 @@
 #include <functional>
 
 using CmdCallback = std::function<void(const uint8_t* data, size_t len)>;
+using DisconnectCallback = std::function<void()>;
 
 class BleTelemetryServer {
 public:
-  void init(CmdCallback onCmd);
+  void init(CmdCallback onCmd, DisconnectCallback onDisconnect = nullptr);
   bool isConnected() const { return connected_; }
 
   void notifyEcgBurst(uint32_t startSampleIdx, const int16_t* samplesUv, uint8_t count);

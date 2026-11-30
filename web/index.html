@@ -188,6 +188,40 @@
           </div>
         </div>
 
+        <div class="card inj-card">
+          <div class="card-header">
+            <span class="card-title">Phone → ESP32 Test Data (BLE)</span>
+            <span id="injStatePill" class="pill neutral">Pair BLE First</span>
+          </div>
+
+          <div class="seg-control">
+            <button id="injModeSynthBtn" class="seg-btn active" type="button">Synthesizer</button>
+            <button id="injModeCsvBtn" class="seg-btn" type="button">CSV File</button>
+          </div>
+
+          <div id="injSynthControls" class="inj-panel">
+            <select id="injRhythmSelect" class="inj-select" aria-label="Test rhythm preset"></select>
+            <div class="inj-fault-row">
+              <button id="injMotionBtn" class="btn sm subtle" type="button">Motion Burst (3.5s)</button>
+              <button id="injHumToggle" class="btn sm subtle" type="button">50 Hz Hum</button>
+              <button id="injLeadOffToggle" class="btn sm subtle" type="button">Lead-Off</button>
+            </div>
+          </div>
+
+          <div id="injCsvControls" class="inj-panel" hidden>
+            <label class="inj-file-label">
+              <span>Choose 250 Hz CSV (.csv / .txt)</span>
+              <input id="injCsvFile" type="file" accept=".csv,.txt" />
+            </label>
+            <div id="injCsvMeta" class="inj-note">No CSV loaded (supports 12-bit ADC 0–4095 or mV values)</div>
+          </div>
+
+          <button id="injToggleBtn" class="btn primary full" type="button" disabled>Start Streaming → ESP32</button>
+          <div id="injStatusNote" class="inj-note">
+            Streams 250 Hz ECG samples over BLE to test on-device detection. On the Arduino sketch, stream Normal Sinus (~6s) first so it learns its baseline template.
+          </div>
+        </div>
+
         <div class="card">
           <div class="setting-row">
             <div class="setting-head">

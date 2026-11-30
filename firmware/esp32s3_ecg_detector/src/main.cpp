@@ -29,6 +29,62 @@ static volatile float     gLastMae   = 0.01f;
 static volatile uint16_t  gLastLatUs = 9000;
 static volatile uint16_t  gLastRpaUv = 1000;
 
+enum InputSource : uint8_t {
+  INPUT_HW_ADC     = 0,
+  INPUT_BLE_INJECT = 1
+};
+
+static volatile InputSource gInputSource       = INPUT_HW_ADC;
+static volatile bool        gResetDspRequested = false;
+
+static constexpr size_t BLE_INJ_BUF_SIZE = 512;
+static constexpr size_t BLE_INJ_BUF_MASK = BLE_INJ_BUF_SIZE - 1;
+static portMUX_TYPE     gBleInjMux       = portMUX_INITIALIZER_UNLOCKED;
+static uint16_t         gBleInjAdc[BLE_INJ_BUF_SIZE];
+static uint8_t          gBleInjLo[BLE_INJ_BUF_SIZE];
+static size_t           gBleInjHead      = 0;
+static size_t           gBleInjTail      = 0;
+static uint16_t         gBleInjLastAdc   = 2048;
+static bool             gBleInjLastLo    = false;
+
+static void bleInjClear() {
+  portENTER_CRITICAL(&gBleInjMux);
+  gBleInjHead = 0;
+  gBleInjTail = 0;
+  gBleInjLastAdc = 2048;
+  gBleInjLastLo = false;
+  portEXIT_CRITICAL(&gBleInjMux);
+}
+
+static void bleInjPushBatch(const uint8_t* payload, uint8_t count, bool leadOff) {
+  portENTER_CRITICAL(&gBleInjMux);
+  for (uint8_t i = 0; i < count; ++i) {
+    uint16_t v = static_cast<uint16_t>(payload[i * 2]) |
+                 (static_cast<uint16_t>(payload[i * 2 + 1]) << 8);
+    if (v > 4095) v = 4095;
+    gBleInjAdc[gBleInjHead & BLE_INJ_BUF_MASK] = v;
+    gBleInjLo[gBleInjHead & BLE_INJ_BUF_MASK]  = leadOff ? 1 : 0;
+    gBleInjHead++;
+  }
+  if ((gBleInjHead - gBleInjTail) > 400) {
+    gBleInjTail = gBleInjHead - 400;
+  }
+  portEXIT_CRITICAL(&gBleInjMux);
+}
+
+static void bleInjPop(uint16_t& adcOut, bool& leadOffOut) {
+  portENTER_CRITICAL(&gBleInjMux);
+  if (gBleInjTail != gBleInjHead) {
+    size_t idx = gBleInjTail & BLE_INJ_BUF_MASK;
+    gBleInjLastAdc = gBleInjAdc[idx];
+    gBleInjLastLo  = (gBleInjLo[idx] != 0);
+    gBleInjTail++;
+  }
+  adcOut = gBleInjLastAdc;
+  leadOffOut = gBleInjLastLo;
+  portEXIT_CRITICAL(&gBleInjMux);
+}
+
 static uint8_t readBatteryPercent() {
   int raw = analogRead(PIN_BATTERY_ADC);
   // 1:2 voltage divider on 3.7V Li-Po (3.3V empty -> 4.2V full)
@@ -49,6 +105,35 @@ static void handleBleCommand(const uint8_t* data, size_t len) {
     gAutoencoder.setTheta(static_cast<float>(thetaX10000) / 10000.0f);
   } else if (cmd == 0x04) {
     gTriage.resetCounters();
+  } else if (cmd == 0x05 && len >= 2) {
+    gInputSource = (data[1] == 1) ? INPUT_BLE_INJECT : INPUT_HW_ADC;
+    bleInjClear();
+    gResetDspRequested = true;
+    Serial.printf("[CardioPatch-S3] Input source -> %s\n",
+      (gInputSource == INPUT_BLE_INJECT) ? "BLE_INJ" : "HW_ADC");
+  } else if (cmd == 0x06 && len >= 5) {
+    bool leadOff = (data[1] & 0x01) != 0;
+    uint8_t count = data[2];
+    uint8_t avail = static_cast<uint8_t>((len - 3) / 2);
+    if (count > avail) count = avail;
+    if (count > 25) count = 25;
+    if (gInputSource != INPUT_BLE_INJECT) {
+      gInputSource = INPUT_BLE_INJECT;
+      bleInjClear();
+      gResetDspRequested = true;
+    }
+    if (count > 0) {
+      bleInjPushBatch(data + 3, count, leadOff);
+    }
+  }
+}
+
+static void handleBleDisconnect() {
+  if (gInputSource == INPUT_BLE_INJECT) {
+    gInputSource = INPUT_HW_ADC;
+    bleInjClear();
+    gResetDspRequested = true;
+    Serial.println("[CardioPatch-S3] BLE disconnected -> Input source reverted to HW_ADC");
   }
 }
 
@@ -60,6 +145,7 @@ static void dspAcquisitionTask(void* /*pv*/) {
   uint8_t burstIdx = 0;
   uint32_t burstStartSample = 0;
   uint32_t telemetryDivider = 0;
+  uint32_t logDivider = 0;
 
   int64_t nextSampleUs = esp_timer_get_time();
 
@@ -80,18 +166,28 @@ static void dspAcquisitionTask(void* /*pv*/) {
       nextSampleUs = esp_timer_get_time() + ECG_SAMPLE_PERIOD_US;
     }
 
+    if (gResetDspRequested) {
+      gResetDspRequested = false;
+      gDsp.init();
+      burstIdx = 0;
+    }
+
     uint16_t adcVal = 2048;
     bool hwLeadOff = false;
 
+    if (gInputSource == INPUT_BLE_INJECT) {
+      bleInjPop(adcVal, hwLeadOff);
+    } else {
 #ifdef SIM_SERIAL_INPUT
-    // Hardware-in-the-loop USB serial sample injection (newline-delimited 12-bit integer)
-    if (Serial.available()) {
-      adcVal = static_cast<uint16_t>(constrain(Serial.parseInt(), 0, 4095));
-    }
+      // Hardware-in-the-loop USB serial sample injection (newline-delimited 12-bit integer)
+      if (Serial.available()) {
+        adcVal = static_cast<uint16_t>(constrain(Serial.parseInt(), 0, 4095));
+      }
 #else
-    hwLeadOff = (digitalRead(PIN_LEAD_OFF_PLUS) == HIGH) || (digitalRead(PIN_LEAD_OFF_MINUS) == HIGH);
-    adcVal = static_cast<uint16_t>(analogRead(PIN_ECG_ADC));
+      hwLeadOff = (digitalRead(PIN_LEAD_OFF_PLUS) == HIGH) || (digitalRead(PIN_LEAD_OFF_MINUS) == HIGH);
+      adcVal = static_cast<uint16_t>(analogRead(PIN_ECG_ADC));
 #endif
+    }
 
     float filtMv = 0.0f;
     RrSegmentMsg segMsg;
@@ -139,6 +235,25 @@ static void dspAcquisitionTask(void* /*pv*/) {
         gTriage.getSuppressedCount()
       );
     }
+
+#ifndef SIM_SERIAL_INPUT
+    // 1 Hz USB Serial status output for live monitoring during Phone BLE testing
+    if (++logDivider >= ECG_SAMPLE_RATE_HZ) {
+      logDivider = 0;
+      Serial.printf(
+        "[CardioPatch-S3] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.4f | TRIAGE=%u | RHYTHM=%u | LAT=%.1f ms | BLE=%s\n",
+        (gInputSource == INPUT_BLE_INJECT) ? "BLE_INJ" : "HW_ADC",
+        gTriage.getHrBpm(),
+        gTriage.getLastRrMs(),
+        gDsp.getSqaScore(),
+        gLastMae,
+        static_cast<unsigned>(gTriage.getLastTriage()),
+        static_cast<unsigned>(gTriage.getLastRhythm()),
+        static_cast<float>(gLastLatUs) / 1000.0f,
+        gBle.isConnected() ? "Connected" : "Advertising"
+      );
+    }
+#endif
   }
 }
 
@@ -198,7 +313,7 @@ void setup() {
   gDsp.init();
   gAutoencoder.init();
   gTriage.init();
-  gBle.init(handleBleCommand);
+  gBle.init(handleBleCommand, handleBleDisconnect);
 
   gSegmentQueue = xQueueCreate(4, sizeof(RrSegmentMsg));
 

@@ -5,7 +5,7 @@
  * Mode 2: 'ble' -> Connects directly via Web Bluetooth (BLE 5.0) to a physical ESP32-S3 patch
  */
 
-import { BLE_UUIDS, decodeBlePacket } from './protocol.js';
+import { BLE_UUIDS, decodeBlePacket, encodeEcgInjectBurst } from './protocol.js';
 
 export class CardioTransport {
   constructor({ onPacket, onStatus }) {
@@ -16,6 +16,9 @@ export class CardioTransport {
     this.wsReconnectTimer = null;
     this.bleDevice = null;
     this.bleCmdChar = null;
+    this._bleWriteChain = Promise.resolve();
+    this._pendingBurstWrites = 0;
+    this.bleInjectChunkSize = 25;
   }
 
   _emitStatus(state, label, mode = this.mode) {
@@ -75,6 +78,10 @@ export class CardioTransport {
       this.bleDevice = device;
       device.addEventListener('gattserverdisconnected', () => {
         if (this.mode === 'ble') {
+          this.mode = 'disconnected';
+          this.bleCmdChar = null;
+          this._pendingBurstWrites = 0;
+          this.bleInjectChunkSize = 25;
           this._emitStatus('disconnected', 'Disconnected', 'ble');
         }
       });
@@ -96,6 +103,9 @@ export class CardioTransport {
       await subscribe(BLE_UUIDS.charTel);
       await subscribe(BLE_UUIDS.charDiag);
       this.bleCmdChar = await service.getCharacteristic(BLE_UUIDS.charCmd);
+      this._bleWriteChain = Promise.resolve();
+      this._pendingBurstWrites = 0;
+      this.bleInjectChunkSize = 25;
 
       this._emitStatus('connected', 'BLE', 'ble');
     } catch (err) {
@@ -105,12 +115,61 @@ export class CardioTransport {
     }
   }
 
+  _enqueueBleWrite(fn) {
+    const next = this._bleWriteChain.then(fn, fn);
+    this._bleWriteChain = next.catch(() => {});
+    return next;
+  }
+
+  async _writeBleBytes(bytes) {
+    if (this.mode !== 'ble' || !this.bleCmdChar) return;
+    if (typeof this.bleCmdChar.writeValueWithoutResponse === 'function') {
+      await this.bleCmdChar.writeValueWithoutResponse(bytes);
+    } else {
+      await this.bleCmdChar.writeValue(bytes);
+    }
+  }
+
   async sendCommand(bytes) {
     if (this.mode === 'sim' && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(bytes);
     } else if (this.mode === 'ble' && this.bleCmdChar) {
-      await this.bleCmdChar.writeValueWithoutResponse(bytes);
+      await this._enqueueBleWrite(() => this._writeBleBytes(bytes));
     }
+  }
+
+  sendEcgInjectBurst(adcSamples, leadOff = false) {
+    if (this.mode !== 'ble' || !this.bleCmdChar) return false;
+    if (!adcSamples || adcSamples.length === 0) return false;
+    if (this._pendingBurstWrites >= 3) return false;
+
+    const samples = Array.from(adcSamples);
+    this._pendingBurstWrites++;
+    this._enqueueBleWrite(async () => {
+      try {
+        if (this.mode !== 'ble' || !this.bleCmdChar) return;
+        let offset = 0;
+        while (offset < samples.length) {
+          const step = this.bleInjectChunkSize;
+          const slice = samples.slice(offset, offset + step);
+          const pkt = encodeEcgInjectBurst(slice, leadOff);
+          try {
+            await this._writeBleBytes(pkt);
+            offset += slice.length;
+          } catch (err) {
+            if (this.bleInjectChunkSize > 8 && slice.length > 8) {
+              this.bleInjectChunkSize = 8;
+              // Retry current slice in 8-sample (19-byte) chunks
+            } else {
+              throw err;
+            }
+          }
+        }
+      } finally {
+        this._pendingBurstWrites = Math.max(0, this._pendingBurstWrites - 1);
+      }
+    }).catch(() => {});
+    return true;
   }
 
   disconnect() {
@@ -126,6 +185,9 @@ export class CardioTransport {
     }
     this.bleDevice = null;
     this.bleCmdChar = null;
+    this._pendingBurstWrites = 0;
+    this.bleInjectChunkSize = 25;
+    this._bleWriteChain = Promise.resolve();
     this.mode = 'disconnected';
   }
 }

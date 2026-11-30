@@ -11,6 +11,9 @@
  *   t = Synthetic VTach (174 BPM) critical alert test
  *   r = Real AD8232 ADC input (default)
  *   h = Print help
+ *
+ * Phone BLE Injection (via CardioPatch Web App -> Device -> Phone -> ESP32 Test Data):
+ *   Opcodes 0x05 (select source: 0=ADC, 1=BLE) and 0x06 (250 Hz 12-bit ADC burst injection)
  */
 
 #include <Arduino.h>
@@ -141,6 +144,57 @@ static volatile uint16_t gRetainedCnt   = 0;
 static volatile uint16_t gDeferredCnt   = 0;
 static volatile uint16_t gSuppressedCnt = 0;
 
+// Synthetic / input source mode (0=real ADC, 1=NSR, 2=PVC, 3=VTach, 4=Phone BLE Injection)
+static volatile int  simMode = START_IN_SIM_MODE ? 1 : 0;
+static volatile bool gResetDetectorRequested = false;
+
+static const size_t BLE_INJ_BUF_SIZE = 512;
+static const size_t BLE_INJ_BUF_MASK = BLE_INJ_BUF_SIZE - 1;
+static portMUX_TYPE gBleInjMux       = portMUX_INITIALIZER_UNLOCKED;
+static uint16_t     gBleInjAdc[BLE_INJ_BUF_SIZE];
+static uint8_t      gBleInjLo[BLE_INJ_BUF_SIZE];
+static size_t       gBleInjHead      = 0;
+static size_t       gBleInjTail      = 0;
+static uint16_t     gBleInjLastAdc   = 2048;
+static bool         gBleInjLastLo    = false;
+
+static void bleInjClear() {
+  portENTER_CRITICAL(&gBleInjMux);
+  gBleInjHead = 0;
+  gBleInjTail = 0;
+  gBleInjLastAdc = 2048;
+  gBleInjLastLo = false;
+  portEXIT_CRITICAL(&gBleInjMux);
+}
+
+static void bleInjPushBatch(const uint8_t* payload, uint8_t count, bool leadOff) {
+  portENTER_CRITICAL(&gBleInjMux);
+  for (uint8_t i = 0; i < count; i++) {
+    uint16_t v = (uint16_t)payload[i * 2] | ((uint16_t)payload[i * 2 + 1] << 8);
+    if (v > 4095) v = 4095;
+    gBleInjAdc[gBleInjHead & BLE_INJ_BUF_MASK] = v;
+    gBleInjLo[gBleInjHead & BLE_INJ_BUF_MASK]  = leadOff ? 1 : 0;
+    gBleInjHead++;
+  }
+  if ((gBleInjHead - gBleInjTail) > 400) {
+    gBleInjTail = gBleInjHead - 400;
+  }
+  portEXIT_CRITICAL(&gBleInjMux);
+}
+
+static void bleInjPop(uint16_t& adcOut, bool& leadOffOut) {
+  portENTER_CRITICAL(&gBleInjMux);
+  if (gBleInjTail != gBleInjHead) {
+    size_t idx = gBleInjTail & BLE_INJ_BUF_MASK;
+    gBleInjLastAdc = gBleInjAdc[idx];
+    gBleInjLastLo  = (gBleInjLo[idx] != 0);
+    gBleInjTail++;
+  }
+  adcOut = gBleInjLastAdc;
+  leadOffOut = gBleInjLastLo;
+  portEXIT_CRITICAL(&gBleInjMux);
+}
+
 static inline void putU16(uint8_t* p, uint16_t v) { p[0] = v & 0xFF; p[1] = (v >> 8) & 0xFF; }
 static inline void putI16(uint8_t* p, int16_t v)  { putU16(p, (uint16_t)v); }
 static inline void putU32(uint8_t* p, uint32_t v) {
@@ -154,6 +208,12 @@ class ServerCallbacks : public BLEServerCallbacks {
   }
   void onDisconnect(BLEServer* pServer) override {
     gBleConnected = false;
+    if (simMode == 4) {
+      simMode = 0;
+      bleInjClear();
+      gResetDetectorRequested = true;
+      Serial.println("[MODE] BLE disconnected -> Reverted to Real AD8232 ADC");
+    }
     Serial.println("[BLE] Disconnected — advertising");
     pServer->getAdvertising()->start();
   }
@@ -174,6 +234,32 @@ class CmdCallbacks : public BLECharacteristicCallbacks {
       gTheta = constrain((float)th / 10000.0f, 0.01f, 0.25f);
     } else if (cmd == 0x04) {
       gRetainedCnt = gDeferredCnt = gSuppressedCnt = 0;
+    } else if (cmd == 0x05 && len >= 2) {
+      if (data[1] == 1) {
+        simMode = 4;
+        bleInjClear();
+        gResetDetectorRequested = true;
+        Serial.println("[MODE] Phone BLE ECG Injection");
+      } else {
+        simMode = 0;
+        bleInjClear();
+        gResetDetectorRequested = true;
+        Serial.println("[MODE] Real AD8232 ADC");
+      }
+    } else if (cmd == 0x06 && len >= 5) {
+      bool leadOff = (data[1] & 0x01) != 0;
+      uint8_t count = data[2];
+      uint8_t avail = (uint8_t)((len - 3) / 2);
+      if (count > avail) count = avail;
+      if (count > 25) count = 25;
+      if (simMode != 4) {
+        simMode = 4;
+        bleInjClear();
+        gResetDetectorRequested = true;
+      }
+      if (count > 0) {
+        bleInjPushBatch(data + 3, count, leadOff);
+      }
     }
   }
 };
@@ -220,8 +306,7 @@ static uint16_t lastRpaUv = 1100;
 static float normTemplate[DIAG_PTS];
 static int templateBeats = 0;
 
-// Synthetic test generator state (0=real ADC, 1=NSR, 2=PVC, 3=VTach)
-static int simMode = START_IN_SIM_MODE ? 1 : 0;
+// Synthetic test generator phase state
 static float simPhase = 0.0f;
 static uint32_t simBeat = 0;
 
@@ -539,10 +624,34 @@ void loop() {
     nextUs = micros() + SAMPLE_PERIOD_US;
   }
 
+  // Reset detector/template state safely on main loop when switching input source
+  if (gResetDetectorRequested) {
+    gResetDetectorRequested = false;
+    templateBeats = 0;
+    memset(normTemplate, 0, sizeof(normTemplate));
+    rrHistCount = 0;
+    leadOffCount = 0;
+    sqaFiltE = 0.05f;
+    sqaHfE = 0.0f;
+    sqaSatE = 0.0f;
+    sqaStatus = SQA_CLEAN;
+    sqaScore = 98;
+    spki = 0.08f;
+    npki = 0.005f;
+    inPeak = false;
+    lastRPeakIdx = (int64_t)sampleIdx;
+    gRetainedCnt = gDeferredCnt = gSuppressedCnt = 0;
+    lastTriage = TRIAGE_NORMAL;
+    lastRhythm = RHYTHM_NSR;
+    burstIdx = 0;
+  }
+
   // Acquire 12-bit sample
   bool hwLeadOff = false;
   uint16_t adc = 2048;
-  if (simMode == 0) {
+  if (simMode == 4) {
+    bleInjPop(adc, hwLeadOff);
+  } else if (simMode == 0) {
     hwLeadOff = (digitalRead(PIN_LO_PLUS) == HIGH) || (digitalRead(PIN_LO_MINUS) == HIGH);
     adc = (uint16_t)analogRead(PIN_ECG_ADC);
   } else {
@@ -651,7 +760,9 @@ void loop() {
   // 1 Hz Serial Status
   if (++logDiv >= FS) {
     logDiv = 0;
-    Serial.printf("HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.3f | BLE=%s\n",
-      currentHrBpm, lastRrMs, sqaScore, lastMae, gBleConnected ? "Connected" : "Waiting");
+    const char* srcStr = (simMode == 4) ? "BLE_INJ" : (simMode == 0 ? "ADC" : "SIM");
+    Serial.printf("SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.3f | TRI=%u | RHY=%u | BLE=%s\n",
+      srcStr, currentHrBpm, lastRrMs, sqaScore, lastMae, lastTriage, lastRhythm,
+      gBleConnected ? "Connected" : "Waiting");
   }
 }
