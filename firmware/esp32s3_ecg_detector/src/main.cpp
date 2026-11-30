@@ -14,12 +14,20 @@
 
 #include "detector/ecg_config.h"
 #include "detector/dsp_pipeline.h"
+#ifdef USE_ESPDL_MODEL
+#include "detector/autoencoder_espdl.h"
+#else
 #include "detector/autoencoder_int8.h"
+#endif
 #include "detector/alarm_triage.h"
 #include "ble_telemetry.h"
 
 static EcgDspPipeline        gDsp;
+#ifdef USE_ESPDL_MODEL
+static EspdlAutoencoder      gAutoencoder;
+#else
 static Int8Autoencoder       gAutoencoder;
+#endif
 static AlarmTriageEngine     gTriage;
 static BleTelemetryServer    gBle;
 
