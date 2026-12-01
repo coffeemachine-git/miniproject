@@ -186,13 +186,20 @@ Choose **Track A** (fastest, works on any ESP32) or **Track B** (ESP32-S3 with t
    Serial commands: [r] Real AD8232  [s] Sim NSR  [p] Sim PVC  [t] Sim VTach
    ```
 
-#### Track B — PlatformIO (ESP32-S3 + INT8 DNN Autoencoder)
+#### Track B — PlatformIO (ESP32-S3 + INT8 TinyML)
 1. Ensure PlatformIO CLI (or the VS Code PlatformIO IDE extension) is installed.
-2. Connect your ESP32-S3 via USB and upload the firmware:
-   ```powershell
-   cd firmware/esp32s3_ecg_detector
-   pio run -e esp32s3_patch -t upload
-   ```
+2. Connect your ESP32-S3 via USB and upload **either** firmware environment:
+   - **Option B1 — ESP-DL v3 1D-CNN Autoencoder (Recommended, PIE SIMD accelerated, `19.8 KB` PTB-XL model pre-installed in [`espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h)):**
+     ```powershell
+     git clone --depth 1 https://github.com/espressif/esp-dl.git firmware/esp32s3_ecg_detector/components/esp-dl
+     cd firmware/esp32s3_ecg_detector
+     pio run -e esp32s3_espdl -t upload
+     ```
+   - **Option B2 — Direct C++ INT8 Dense Autoencoder (`model_weights.h`, zero extra components):**
+     ```powershell
+     cd firmware/esp32s3_ecg_detector
+     pio run -e esp32s3_patch -t upload
+     ```
    *(If your board uses a non-OPI 8 MB flash chip rather than 16 MB `qio_opi`, adjust `board_build.flash_size` / `board_build.arduino.memory_type` in [`platformio.ini`](firmware/esp32s3_ecg_detector/platformio.ini) to match your module.)*
 3. Open the serial monitor at `115200` baud:
    ```powershell
@@ -265,9 +272,9 @@ Stay on the **Device** tab. Directly under **Connection**, locate the **Phone �
      - Sets bit `0` of packet `0x06` flags, driving the ESP32 into `SQA_LEAD_OFF` (`sqaScore = 0%`), displaying **`Lead Off`** and **`Electrode disconnected`** on the phone.
 5. Tap **`Stop Streaming (Return to ADC)`** when done — the phone sends `0x05 0x00` and the ESP32 reverts to reading its physical ADC pin.
 
-#### B. Test with Your Own 250 Hz CSV File
+#### B. Test with Built-In Clinical PTB-XL Strips or Your Own 250 Hz CSV
 1. On the **Device** tab inside **Phone → ESP32 Test Data (BLE)**, select **`CSV File`**.
-2. Tap **Choose 250 Hz CSV** and pick a `.csv` or `.txt` file containing 250 Hz ECG samples:
+2. Either pick one of the **5 pre-loaded unseen PTB-XL Fold 10 clinical strips** (`Normal Sinus ID 57`, `Myocardial Infarction ID 723`, `Conduction Disturbance ID 65`, `ST/T Change ID 167`, `Hypertrophy ID 1219` from [`web/samples/`](web/samples/ptbxl_fold10_norm_id57.csv)) and tap **`Load Clinical Strip`**, **or** tap **Choose custom 250 Hz CSV** for your own `.csv`/`.txt` file:
    - **Supported formats:** 1-column (`sample`) or 2-column (`time_or_index,value`), optional header/comment (`#`) lines, comma/semicolon/whitespace delimiters.
    - **Auto-detected units:** Values in `0..4095` with max `> 20` are sent directly as 12-bit ADC integers; smaller values (e.g., `-1.5` to `+2.0`) are treated as **mV** and scaled via `round(2048 + mv * 600)`.
 3. Tap **`Start Streaming → ESP32`** — the phone loops your CSV continuously at `250 Hz` into the ESP32's detector pipeline.
@@ -306,11 +313,20 @@ cd firmware/esp32s3_ecg_detector
 pio run -e esp32s3_hil_serial -t upload
 ```
 
+### Trained ESP-DL v3 Clinical Benchmark Results (`w8a8` 1D-CNN)
+The trained model installed in [`espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h) (`CardioPatchConv1dAutoencoder`, `8,211` params, `20,320` bytes / `19.8 KB` `.espdl`, report at [`training/reports/training_report_espdl.json`](training/reports/training_report_espdl.json)) was trained on **PTB-XL Folds 1–8** (pure `NORM`), calibrated on **Fold 9** (`mu = 0.0100`, `sigma = 0.0026`, `theta = 0.0115`), and evaluated on unseen patients:
+
+| Evaluation Set (Unseen Patients) | Scope | Key Measured Metrics (`w8a8` Quantized) |
+| :--- | :--- | :--- |
+| **PTB-XL Fold 10** (Overall) | `1,212` Normal / `1,299` Abnormal beats | `PR-AUC = 0.701`, `ROC-AUC = 0.637`, `Spec = 73.1%`, `Sens = 46.0%` at `θ = 0.0115` |
+| **PTB-XL Fold 10** (`RHYTHM` / `MI` / `CD`) | Sub-group breakdown | `RHYTHM` flagged **`92.0%`** (`MAE 0.0320`), `MI` **`63.5%`** (`0.0171`), `CD` **`49.8%`** (`0.0191`) vs `NORM` (`0.0103`) |
+| **MIT-BIH `DS2` (Zero-Shot Cross-Dataset)** | `32,166` Normal / `12,944` Abnormal beats across 22 unseen patients (`360→250 Hz`) | **`ROC-AUC = 0.7904`**, `Sensitivity = 99.0%` (`12,813 / 12,944`) at `θ = 0.0115` (tunable live via slider) |
+
 ### Retraining the INT8 Autoencoder Weights
 - **ESP-DL v3 1D-CNN Autoencoder on Google Colab (PIE SIMD Accelerated, Recommended):**
   - **Icentia11k (250 Hz Chest Patch, Streaming + Google Drive Cache):** Open [`training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb) — streams directly from PhysioNet without needing 250 GB disk and saves weights + cache to your Google Drive.
-  - **PTB-XL (~1.7 GB):** Open [`training/CardioPatch_PTBXL_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_ESPDL_Colab.ipynb).
-  - Deploy either `.espdl` export: copy `espdl_model_config.h` into `firmware/esp32s3_ecg_detector/src/detector/`, clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash:
+  - **PTB-XL (~1.7 GB):** Open [`training/CardioPatch_PTBXL_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_ESPDL_Colab.ipynb) (already pre-trained and installed in the repo).
+  - Deploy updated `.espdl` exports: replace [`firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h), clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash:
   ```powershell
   cd firmware/esp32s3_ecg_detector
   pio run -e esp32s3_espdl -t upload

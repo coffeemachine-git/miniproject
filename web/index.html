@@ -209,8 +209,16 @@
           </div>
 
           <div id="injCsvControls" class="inj-panel" hidden>
+            <select id="injSampleSelect" class="inj-select" aria-label="Built-in PTB-XL clinical strips">
+              <option value="ptbxl_fold10_norm_id57.csv">PTB-XL Fold 10 — Normal Sinus (ID 57)</option>
+              <option value="ptbxl_fold10_mi_id723.csv">PTB-XL Fold 10 — Myocardial Infarction (ID 723)</option>
+              <option value="ptbxl_fold10_cd_id65.csv">PTB-XL Fold 10 — Conduction Disturbance (ID 65)</option>
+              <option value="ptbxl_fold10_sttc_id167.csv">PTB-XL Fold 10 — ST/T Change (ID 167)</option>
+              <option value="ptbxl_fold10_hyp_id1219.csv">PTB-XL Fold 10 — Hypertrophy (ID 1219)</option>
+            </select>
+            <button id="injLoadSampleBtn" class="btn sm tint full" type="button">Load Clinical Strip</button>
             <label class="inj-file-label">
-              <span>Choose 250 Hz CSV (.csv / .txt)</span>
+              <span>Or choose custom 250 Hz CSV (.csv / .txt)</span>
               <input id="injCsvFile" type="file" accept=".csv,.txt" />
             </label>
             <div id="injCsvMeta" class="inj-note">No CSV loaded (supports 12-bit ADC 0–4095 or mV values)</div>
@@ -239,7 +247,7 @@
               <span>Sensitivity (&theta;)</span>
               <strong id="thetaSliderVal">0.0517</strong>
             </div>
-            <input id="thetaSlider" type="range" min="0.015" max="0.140" step="0.001" value="0.0517" />
+            <input id="thetaSlider" type="range" min="0.005" max="0.140" step="0.0005" value="0.0517" />
           </div>
         </div>
 

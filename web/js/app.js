@@ -142,9 +142,13 @@ function handleTelemetry(tel) {
   $('modeHint').textContent = tel.powerMode === 1 ? 'Live' : 'Low Power';
 
   // Autoencoder MAE gauge
-  $('maeVal').textContent = tel.mae.toFixed(3);
-  $('thetaVal').textContent = tel.theta.toFixed(3);
-  const maxBar = Math.max(tel.theta * 2.8, 0.16);
+  $('maeVal').textContent = tel.mae.toFixed(4);
+  $('thetaVal').textContent = tel.theta.toFixed(4);
+  if (document.activeElement !== $('thetaSlider')) {
+    $('thetaSlider').value = tel.theta.toFixed(4);
+    $('thetaSliderVal').textContent = tel.theta.toFixed(4);
+  }
+  const maxBar = Math.max(tel.theta * 2.8, 0.035);
   const fillPct = Math.min(100, (tel.mae / maxBar) * 100);
   const threshPct = Math.min(96, (tel.theta / maxBar) * 100);
   const bar = $('maeBarFill');
@@ -494,6 +498,23 @@ $('injLeadOffToggle').addEventListener('click', () => {
   injState.leadOffOn = !injState.leadOffOn;
   phoneSynth.leadOff = injState.leadOffOn;
   updateInjectorUi();
+});
+
+$('injLoadSampleBtn').addEventListener('click', async () => {
+  const fileName = $('injSampleSelect').value;
+  try {
+    const res = await fetch(`./samples/${fileName}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const parsed = parseEcgCsv(text);
+    injState.csvSamples = parsed.samples;
+    injState.csvIdx = 0;
+    $('injCsvMeta').textContent =
+      `Loaded ${fileName}: ${parsed.samples.length} samples (${parsed.durationSec}s @ 250 Hz, detected ${parsed.unitLabel}). Loops continuously.`;
+  } catch (err) {
+    injState.csvSamples = null;
+    $('injCsvMeta').textContent = `Failed to load ${fileName}: ${err.message || err}`;
+  }
 });
 
 $('injCsvFile').addEventListener('change', async (e) => {

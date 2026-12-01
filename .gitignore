@@ -1,0 +1,23 @@
+# Build & IDE artifacts
+.pio/
+__pycache__/
+*.pyc
+.vscode/
+
+# Third-party ESP-IDF components (clone locally: espressif/esp-dl)
+firmware/esp32s3_ecg_detector/components/
+
+# Raw Colab download archive / extracted staging folder
+cardiopatch_espdl_artifacts.zip
+cardiopatch_espdl_artifacts/
+cardiopatch_ptbxl_int8_artifacts.zip
+cardiopatch_icentia_espdl_artifacts.zip
+
+# Local training datasets & temporary caches
+mitbih_data/
+mitbih_ds2_data/
+ptbxl_data/
+artifacts_tflite/
+artifacts_ptbxl/
+artifacts_espdl/
+artifacts_icentia_espdl/
