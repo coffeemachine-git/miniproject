@@ -6,6 +6,9 @@ __pycache__/
 
 # Third-party ESP-IDF components (clone locally: espressif/esp-dl)
 firmware/esp32s3_ecg_detector/components/
+firmware/esp32s3_ecg_detector/managed_components/
+firmware/esp32s3_ecg_detector/dependencies.lock
+firmware/esp32s3_ecg_detector/sdkconfig.esp32s3_*
 
 # Raw Colab download archive / extracted staging folder
 cardiopatch_espdl_artifacts.zip
