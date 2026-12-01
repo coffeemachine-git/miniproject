@@ -53,7 +53,7 @@ Because you often want to flash and validate real on-device ESP32 firmware befor
 | [esp32_test_sketch/CardioPatch_ESP32_Test/](esp32_test_sketch/CardioPatch_ESP32_Test/CardioPatch_ESP32_Test.ino) | Zero-dependency **Arduino IDE** sketch for **ESP32 DevKit V1, ESP32-S3, or ESP32-C3** using built-in Bluedroid BLE and adaptive beat-template MAE |
 | [web/](web/index.html) | Mobile-first Web Bluetooth companion PWA (`protocol.js`, `transport.js`, `ecg_synthesizer.js`, `app.js`, `charts.js`, `pdf_report.js`) |
 | [testbench/](testbench/server.mjs) | Zero-dependency Node.js HTTP + RFC 6455 WebSocket server, hardware-free `/workbench` console, bit-matched JS detector (`esp32_detector_sim.mjs`), and `run_benchmarks.mjs` |
-| [training/](training/train_ptbxl_espdl.py) | TinyML trainers ([`train_ptbxl_espdl.py`](training/train_ptbxl_espdl.py) + [`CardioPatch_PTBXL_ESPDL_Colab.ipynb`](training/CardioPatch_PTBXL_ESPDL_Colab.ipynb) for ESP-DL v3 1D-CNN; [`train_ptbxl_int8.py`](training/train_ptbxl_int8.py) + [`CardioPatch_PTBXL_Colab.ipynb`](training/CardioPatch_PTBXL_Colab.ipynb) for direct INT8 dense weights) |
+| [training/](training/train_icentia11k_espdl.py) | TinyML trainers ([`train_icentia11k_espdl.py`](training/train_icentia11k_espdl.py) + [`CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb) for streaming Icentia11k + Google Drive; [`train_ptbxl_espdl.py`](training/train_ptbxl_espdl.py) & [`train_ptbxl_int8.py`](training/train_ptbxl_int8.py) for PTB-XL) |
 | [TINYML_TRAINING_GUIDE.md](TINYML_TRAINING_GUIDE.md) | Guide to training ESP32-S3 TinyML models on modern PhysioNet databases (`Icentia11k`, `PTB-XL`, `CinC 2017`, `BUT QDB`, plus `MIT-BIH DS2` zero-shot benchmarking) with causal 250 Hz DSP |
 | [HARDWARE_BOM.md](HARDWARE_BOM.md) | ~$10–$18 hardware BOM, AD8232 3.3V wiring pinouts, electrode placement, and electrical safety warnings |
 
@@ -308,7 +308,9 @@ pio run -e esp32s3_hil_serial -t upload
 
 ### Retraining the INT8 Autoencoder Weights
 - **ESP-DL v3 1D-CNN Autoencoder on Google Colab (PIE SIMD Accelerated, Recommended):**
-  - Open [`training/CardioPatch_PTBXL_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_ESPDL_Colab.ipynb) in Google Colab, download `espdl_model_config.h` into `firmware/esp32s3_ecg_detector/src/detector/`, clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash:
+  - **Icentia11k (250 Hz Chest Patch, Streaming + Google Drive Cache):** Open [`training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb) — streams directly from PhysioNet without needing 250 GB disk and saves weights + cache to your Google Drive.
+  - **PTB-XL (~1.7 GB):** Open [`training/CardioPatch_PTBXL_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_ESPDL_Colab.ipynb).
+  - Deploy either `.espdl` export: copy `espdl_model_config.h` into `firmware/esp32s3_ecg_detector/src/detector/`, clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash:
   ```powershell
   cd firmware/esp32s3_ecg_detector
   pio run -e esp32s3_espdl -t upload

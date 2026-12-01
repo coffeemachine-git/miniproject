@@ -213,11 +213,14 @@ The ready-to-run **PTB-XL QAT INT8 trainer** ([`training/train_ptbxl_int8.py`](t
 
 ### Option A — One-Click Training on Google Colab (Recommended, Free T4 GPU)
 
-Choose either backend:
-- **ESP-DL v3 1D-CNN Autoencoder (PIE SIMD accelerated, `.espdl` + `espdl_model_config.h`):**
+Choose either dataset/backend:
+- **Icentia11k (250 Hz Chest Patch, Streaming + Google Drive Cache) → ESP-DL v3 1D-CNN (Closest Match to CardioPatch):**
+  - [Launch `CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb) (file: [`training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb))
+  - Streams a patient-disjoint subset (`200` patients by default, configurable) directly from PhysioNet via `wfdb` (no 250+ GB download needed) and saves the compact `.npz` beat cache + `.espdl` / `espdl_model_config.h` / `.csv` artifacts to your Google Drive.
+- **PTB-XL (~1.7 GB Download) → ESP-DL v3 1D-CNN Autoencoder (PIE SIMD accelerated, `.espdl` + `espdl_model_config.h`):**
   - [Launch `CardioPatch_PTBXL_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_ESPDL_Colab.ipynb) (file: [`training/CardioPatch_PTBXL_ESPDL_Colab.ipynb`](training/CardioPatch_PTBXL_ESPDL_Colab.ipynb))
   - Uses [`training/train_ptbxl_espdl.py`](training/train_ptbxl_espdl.py) + `esp-ppq` (`espdl_quantize_torch`) to quantize a compact 1D-CNN autoencoder for `target="esp32s3"`.
-  - Deploy: copy `espdl_model_config.h` → [`firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/), clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash `pio run -e esp32s3_espdl -t upload`.
+  - Deploy (either ESP-DL notebook): copy `espdl_model_config.h` → [`firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/), clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash `pio run -e esp32s3_espdl -t upload`.
 - **Direct C++ INT8 Dense Autoencoder (`model_weights.h` + `model_weights.json`, zero extra components):**
   - [Launch `CardioPatch_PTBXL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_Colab.ipynb) (file: [`training/CardioPatch_PTBXL_Colab.ipynb`](training/CardioPatch_PTBXL_Colab.ipynb))
   - Deploy: copy `model_weights.h` → [`firmware/esp32s3_ecg_detector/src/detector/model_weights.h`](firmware/esp32s3_ecg_detector/src/detector/model_weights.h) and `model_weights.json` → [`testbench/model_weights.json`](testbench/model_weights.json), then run `node testbench/run_benchmarks.mjs` and `pio run -e esp32s3_patch -t upload`.
