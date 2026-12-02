@@ -8,7 +8,7 @@ let ws = null;
 let presetsRendered = false;
 let currentState = null;
 const logEntries = [];
-const TRIAGE_TAGS = ['NORMAL', 'SUPPRESS', 'DEFER', 'RETAIN'];
+const TRIAGE_TAGS = ['NORMAL', 'NORMAL', 'ANOMALY', 'CRITICAL'];
 
 function sendCmd(obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {

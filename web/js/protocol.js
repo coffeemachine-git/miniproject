@@ -12,7 +12,7 @@ export const BLE_UUIDS = {
 };
 
 export const SQA_LABELS = ['Clean', 'Noisy', 'Lead Off'];
-export const TRIAGE_LABELS = ['Normal', 'Suppress', 'Defer', 'Retain'];
+export const TRIAGE_LABELS = ['Normal', 'Normal', 'Anomaly', 'Critical'];
 export const RHYTHM_NAMES = [
   'Normal Sinus',
   'PVC',
@@ -63,7 +63,6 @@ export function decodeBlePacket(dataView) {
     const rPeakAmpMv = dataView.getUint16(24, true) / 1000.0;
     const retainedCount = dataView.getUint16(26, true);
     const deferredCount = dataView.getUint16(28, true);
-    const suppressedCount = dataView.getUint16(30, true);
 
     return {
       type: 'telemetry',
@@ -85,8 +84,7 @@ export function decodeBlePacket(dataView) {
       rhythmShort: RHYTHM_SHORT[rhythmClass] || '?',
       rPeakAmpMv,
       retainedCount,
-      deferredCount,
-      suppressedCount
+      deferredCount
     };
   }
 

@@ -15,7 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const FS = 250; // 250 Hz DMA sample rate
 
 export const SQA_STATUS = { CLEAN: 0, NOISY: 1, LEAD_OFF: 2 };
-export const TRIAGE_STATE = { NORMAL: 0, SUPPRESS: 1, DEFER: 2, RETAIN: 3 };
+export const TRIAGE_STATE = { NORMAL: 0, DEFER: 2, RETAIN: 3 };
 export const RHYTHM_CLASS = {
   NSR: 0,
   PVC: 1,
@@ -188,7 +188,6 @@ export class Esp32DetectorEngine {
     // Counters
     this.retainedCount = 0;
     this.deferredCount = 0;
-    this.suppressedCount = 0;
     this.totalBeats = 0;
     this.cleanBeats = 0;
 
@@ -210,7 +209,6 @@ export class Esp32DetectorEngine {
   resetCounters() {
     this.retainedCount = 0;
     this.deferredCount = 0;
-    this.suppressedCount = 0;
     this.totalBeats = 0;
     this.cleanBeats = 0;
   }
@@ -386,10 +384,9 @@ export class Esp32DetectorEngine {
     const segMeanDiff = segDiffSum / Math.max(1, rrSamples);
     const segmentCorrupted = segMaxAbs > 2.35 || (segMeanDiff > 0.28 && this.currentHrBpm < 145);
 
-    // Run SQA Gate BEFORE triggering arrhythmia alarms (Section 5.3)
+    // Run SQA Gate BEFORE triggering arrhythmia classification
     if (this.sqaStatus !== SQA_STATUS.CLEAN || segmentCorrupted) {
-      this.suppressedCount++;
-      this.triageState = TRIAGE_STATE.SUPPRESS;
+      this.triageState = TRIAGE_STATE.NORMAL;
       this.rhythmClass = RHYTHM_CLASS.ARTIFACT;
       const effSqaStatus = this.sqaStatus === SQA_STATUS.LEAD_OFF ? SQA_STATUS.LEAD_OFF : SQA_STATUS.NOISY;
       const effSqaScore = Math.min(this.sqaScore, 35);
@@ -504,10 +501,7 @@ export class Esp32DetectorEngine {
     this.beatAnomHistory.push(detectedClass !== RHYTHM_CLASS.NSR ? 1 : 0);
     if (this.beatAnomHistory.length > 6) this.beatAnomHistory.shift();
 
-    // 3-Way Statistical Alarm Triage Framework (Section 9.1):
-    // RETAIN: High-confidence critical arrhythmia or persistent multi-beat anomaly
-    // DEFER:  Borderline single-beat ectopy, APB, mild ST-dev, or moderate confidence -> user review
-    // SUPPRESS: Benign / isolated transient spike below persistence threshold
+    // Severity classification: Normal / Anomaly (DEFER) / Critical (RETAIN)
     const recentAnomCount = this.beatAnomHistory.reduce((a, b) => a + b, 0);
     let triage = TRIAGE_STATE.NORMAL;
 
@@ -522,24 +516,9 @@ export class Esp32DetectorEngine {
     ) {
       triage = TRIAGE_STATE.RETAIN;
       this.retainedCount++;
-    } else if (
-      detectedClass === RHYTHM_CLASS.PVC ||
-      detectedClass === RHYTHM_CLASS.APB ||
-      detectedClass === RHYTHM_CLASS.LBBB ||
-      detectedClass === RHYTHM_CLASS.ST_DEV ||
-      detectedClass === RHYTHM_CLASS.TACHY ||
-      detectedClass === RHYTHM_CLASS.BRADY
-    ) {
-      if (recentAnomCount >= 2 || mae > effTheta * 1.15) {
-        triage = TRIAGE_STATE.DEFER;
-        this.deferredCount++;
-      } else {
-        triage = TRIAGE_STATE.SUPPRESS;
-        this.suppressedCount++;
-      }
     } else {
-      triage = TRIAGE_STATE.SUPPRESS;
-      this.suppressedCount++;
+      triage = TRIAGE_STATE.DEFER;
+      this.deferredCount++;
     }
 
     this.triageState = triage;
@@ -677,7 +656,7 @@ export class Esp32DetectorEngine {
     buf.writeUInt16LE(Math.max(0, Math.min(65535, Math.round(lastRpa * 1000))), 24);
     buf.writeUInt16LE(Math.min(65535, this.retainedCount), 26);
     buf.writeUInt16LE(Math.min(65535, this.deferredCount), 28);
-    buf.writeUInt16LE(Math.min(65535, this.suppressedCount), 30);
+    buf.writeUInt16LE(0, 30);
     return buf;
   }
 

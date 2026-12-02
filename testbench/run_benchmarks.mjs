@@ -4,7 +4,7 @@
  * Tests the complete Virtual ESP32-S3 Detector Pipeline across:
  *   1. All 10 cardiac rhythm scenarios (NSR, PVC, BIGEMINY, AFIB, VTACH, BRADY, TACHY, APB, LBBB, ST_DEV)
  *   2. 50 Hz power-line interference notch rejection
- *   3. Ambulatory motion artifact burst SQA rejection & 3-Way Alarm Triage suppression
+ *   3. Ambulatory motion artifact burst SQA gating without false alarms
  *   4. Electrode lead-off detection
  *   5. Parity check between testbench/model_weights.json and firmware model_weights.h
  */
@@ -48,7 +48,6 @@ function runScenario(rhythmId, durationSec = 18, overrides = {}) {
   const avgMae = beats.length ? beats.reduce((a, b) => a + b.mae, 0) / beats.length : 0;
   const retained = beats.filter((b) => b.triageState === TRIAGE_STATE.RETAIN).length;
   const deferred = beats.filter((b) => b.triageState === TRIAGE_STATE.DEFER).length;
-  const suppressed = beats.filter((b) => b.triageState === TRIAGE_STATE.SUPPRESS).length;
   const normal = beats.filter((b) => b.triageState === TRIAGE_STATE.NORMAL).length;
   const classCounts = {};
   for (const b of beats) {
@@ -67,7 +66,6 @@ function runScenario(rhythmId, durationSec = 18, overrides = {}) {
     normal,
     retained,
     deferred,
-    suppressed,
     classCounts
   };
 }
@@ -92,30 +90,30 @@ console.log('1) Cardiac Rhythm Classification & INT8 Autoencoder Benchmarks:');
 for (const id of Object.keys(RHYTHM_PRESETS)) {
   const r = runScenario(id, 18);
   const flagged = r.retained + r.deferred;
-  const summary = `HR=${r.hrDetected.toFixed(1)}/${r.hrTarget} | MAE=${r.avgMae.toFixed(4)} | N=${r.normal} RET=${r.retained} DEF=${r.deferred} SUP=${r.suppressed} | ${JSON.stringify(r.classCounts)}`;
+  const summary = `HR=${r.hrDetected.toFixed(1)}/${r.hrTarget} | MAE=${r.avgMae.toFixed(4)} | N=${r.normal} CRIT=${r.retained} ANOM=${r.deferred} | ${JSON.stringify(r.classCounts)}`;
   if (id === 'NSR') {
     check(`NSR low false alarm`, r.retained === 0 && r.normal >= r.beats * 0.85, summary);
   } else if (['VTACH', 'AFIB', 'BIGEMINY', 'BRADY'].includes(id)) {
-    check(`${id} critical detection (RETAIN)`, r.retained >= 1, summary);
+    check(`${id} critical detection`, r.retained >= 1, summary);
   } else {
-    check(`${id} anomaly detection (RETAIN/DEFER)`, flagged >= 1, summary);
+    check(`${id} anomaly detection`, flagged >= 1, summary);
   }
 }
 
 console.log('\n2) 50 Hz Power-Line Notch Filter Immunity:');
 const notchRes = runScenario('NSR', 15, { powerline50Hz: 0.9, emgNoise: 0.02, baselineWander: 0.15 });
 check(
-  'Heavy 50 Hz mains hum filtered cleanly without false RETAIN alarms',
+  'Heavy 50 Hz mains hum filtered cleanly without false critical alarms',
   notchRes.retained === 0 && notchRes.sqaStatus === SQA_STATUS.CLEAN,
-  `SQA=${notchRes.sqaScore}, MAE=${notchRes.avgMae.toFixed(4)}, RET=${notchRes.retained}`
+  `SQA=${notchRes.sqaScore}, MAE=${notchRes.avgMae.toFixed(4)}, CRIT=${notchRes.retained}`
 );
 
-console.log('\n3) Ambulatory Motion Burst -> SQA Gate & 3-Way Suppression:');
+console.log('\n3) Ambulatory Motion Burst -> SQA Gate:');
 const motionRes = runScenario('NSR', 16, { triggerBurstAtSec: 6.0 });
 check(
-  'Motion artifact burst suppressed (zero RETAIN false alarms)',
-  motionRes.retained === 0 && motionRes.suppressed >= 1,
-  `RET=${motionRes.retained}, SUP=${motionRes.suppressed}, DEF=${motionRes.deferred}`
+  'Motion artifact burst flagged as NOISE without false critical alarms',
+  motionRes.retained === 0 && (motionRes.classCounts.NOISE || 0) >= 1,
+  `CRIT=${motionRes.retained}, NOISE=${motionRes.classCounts.NOISE || 0}, ANOM=${motionRes.deferred}`
 );
 
 console.log('\n4) Electrode Lead-Off Fault Detection:');

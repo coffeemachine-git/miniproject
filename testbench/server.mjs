@@ -254,7 +254,6 @@ function getBenchStateSnapshot() {
       rhythmShort: RHYTHM_SHORT[detector.rhythmClass],
       retainedCount: detector.retainedCount,
       deferredCount: detector.deferredCount,
-      suppressedCount: detector.suppressedCount,
       totalBeats: detector.totalBeats
     }
   };

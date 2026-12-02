@@ -2,10 +2,10 @@
 #include "ecg_config.h"
 
 /**
- * Multi-Class Pathology Mapper & 3-Way Statistical Alarm Triage (Section 9.1 & 11.2)
- *   - RETAIN:   High-confidence critical arrhythmia -> immediate BLE alert
- *   - DEFER:    Borderline / single-beat ectopy -> queued for mobile app review
- *   - SUPPRESS: Benign noise / SQA-rejected motion artifact -> silenced safely
+ * Multi-Class Pathology Classifier & Anomaly Detector
+ *   - TRIAGE_RETAIN (Critical): High-confidence critical arrhythmia -> immediate alert
+ *   - TRIAGE_DEFER  (Anomaly):  Detected ectopy / rhythm or morphology anomaly -> event log
+ *   - TRIAGE_NORMAL (Normal):   Normal sinus or non-diagnostic noise
  */
 class AlarmTriageEngine {
 public:
@@ -28,7 +28,6 @@ public:
   RhythmClass getLastRhythm()      const { return lastRhythm_; }
   uint16_t    getRetainedCount()   const { return retainedCount_; }
   uint16_t    getDeferredCount()   const { return deferredCount_; }
-  uint16_t    getSuppressedCount() const { return suppressedCount_; }
 
 private:
   static constexpr int RR_HIST_LEN = 16;
@@ -50,5 +49,4 @@ private:
   RhythmClass lastRhythm_      = RHYTHM_NSR;
   uint16_t    retainedCount_   = 0;
   uint16_t    deferredCount_   = 0;
-  uint16_t    suppressedCount_ = 0;
 };

@@ -43,8 +43,7 @@ const session = {
     rhythmShort: 'NSR',
     rPeakAmpMv: 1.15,
     retainedCount: 0,
-    deferredCount: 0,
-    suppressedCount: 0
+    deferredCount: 0
   }
 };
 
@@ -111,7 +110,7 @@ function handleTelemetry(tel) {
     adhesion.classList.add('visible');
     $('adhesionSub').textContent = tel.sqaStatus === 2
       ? 'Electrode disconnected'
-      : 'Motion noise · alerts paused';
+      : 'Motion noise · poor signal';
   } else {
     adhesion.classList.remove('visible');
   }
@@ -163,13 +162,9 @@ function handleTelemetry(tel) {
     tel.triageState === 2 ? 'amber' : 'green'
   );
 
-  // Triage counts
+  // Detection counts
   $('cntRetain').textContent = tel.retainedCount;
   $('cntDefer').textContent = tel.deferredCount;
-  $('cntSuppress').textContent = tel.suppressedCount;
-  const totTriaged = tel.retainedCount + tel.deferredCount + tel.suppressedCount;
-  const supPct = totTriaged > 0 ? Math.round((tel.suppressedCount / totTriaged) * 100) : 0;
-  $('suppressPctPill').textContent = `${supPct}% filtered`;
 }
 
 function handleBeatDiag(diag) {
@@ -180,11 +175,10 @@ function handleBeatDiag(diag) {
   const isAnom = diag.triageState === 3 || diag.triageState === 2 || diag.mae > diag.theta;
   aeChart.update(diag.input150, diag.recon150, diag.mae, diag.theta, isAnom);
 
-  if (diag.triageState !== 0) {
+  if (diag.triageState === 2 || diag.triageState === 3) {
     const entry = {
       ...diag,
-      id: `${diag.beatId}-${diag.timestamp}`,
-      userResolution: null
+      id: `${diag.beatId}-${diag.timestamp}`
     };
     session.events.unshift(entry);
     if (session.events.length > 60) session.events.pop();
@@ -216,17 +210,6 @@ function renderEventFeed() {
     const pillCls = ev.triageState === 3 ? 'red' : (ev.triageState === 2 ? 'amber' : 'green');
     const timeStr = new Date(ev.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-    let actionsHtml = '';
-    if (ev.triageState === 2 && !ev.userResolution) {
-      actionsHtml = `
-        <div class="event-actions">
-          <button class="btn sm danger" data-resolve="${ev.id}" data-act="Confirmed">Confirm</button>
-          <button class="btn sm success" data-resolve="${ev.id}" data-act="Ignored">Ignore</button>
-        </div>`;
-    } else if (ev.userResolution) {
-      actionsHtml = `<div class="event-meta" style="color:var(--blue);font-weight:600;">${ev.userResolution}</div>`;
-    }
-
     return `
       <div class="event-item ${cls}">
         <div class="event-top">
@@ -236,21 +219,8 @@ function renderEventFeed() {
         <div class="event-meta">
           ${timeStr} · ${Math.round(ev.hrBpm)} BPM · MAE ${ev.mae.toFixed(3)}
         </div>
-        ${actionsHtml}
       </div>`;
   }).join('');
-
-  list.querySelectorAll('[data-resolve]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.dataset.resolve;
-      const act = btn.dataset.act;
-      const target = session.events.find((e) => e.id === id);
-      if (target) {
-        target.userResolution = act;
-        renderEventFeed();
-      }
-    });
-  });
 }
 
 // Phone -> ESP32 BLE Test Data Injector

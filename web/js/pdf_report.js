@@ -18,10 +18,6 @@ export function exportClinicalPdfReport(sessionData) {
 
   const stripImg = renderEcgStripDataUrl(latestStripMv, 'ECG · 25 mm/s · 250 Hz');
   const durationMin = Math.max(0.1, (Date.now() - startedAt) / 60000).toFixed(1);
-  const totalTriaged = (telemetry.retainedCount || 0) + (telemetry.deferredCount || 0) + (telemetry.suppressedCount || 0);
-  const suppressionRate = totalTriaged > 0
-    ? ((telemetry.suppressedCount / totalTriaged) * 100).toFixed(1)
-    : '0.0';
 
   const eventRows = events.slice(0, 25).map((ev) => `
     <tr>
@@ -31,9 +27,8 @@ export function exportClinicalPdfReport(sessionData) {
       <td>${ev.hrBpm.toFixed(0)} BPM</td>
       <td>${ev.mae.toFixed(3)} / ${ev.theta.toFixed(3)}</td>
       <td>${ev.sqaScore}%</td>
-      <td>${ev.userResolution || '—'}</td>
     </tr>
-  `).join('') || '<tr><td colspan="7" style="text-align:center;color:#8E8E93;">No alerts logged</td></tr>';
+  `).join('') || '<tr><td colspan="6" style="text-align:center;color:#8E8E93;">No events detected</td></tr>';
 
   const reportHtml = `<!doctype html>
 <html lang="en">
@@ -57,9 +52,8 @@ export function exportClinicalPdfReport(sessionData) {
   th, td { border-bottom: 1px solid #E5E5EA; padding: 8px 10px; text-align: left; }
   th { color: #6E6E73; font-weight: 600; font-size: 11px; }
   .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; }
-  .tag-retain { background: rgba(255,59,48,0.12); color: #D70015; }
-  .tag-defer { background: rgba(255,149,0,0.14); color: #C93400; }
-  .tag-suppress { background: #EFEFF4; color: #6E6E73; }
+  .tag-critical { background: rgba(255,59,48,0.12); color: #D70015; }
+  .tag-anomaly { background: rgba(255,149,0,0.14); color: #C93400; }
   .footer { margin-top: 24px; font-size: 11px; color: #8E8E93; border-top: 1px solid #E5E5EA; padding-top: 10px; display: flex; justify-content: space-between; }
   .print-btn { background: #007AFF; color: #FFFFFF; border: none; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 13px; cursor: pointer; margin-bottom: 16px; }
   @media print { .print-btn { display: none; } body { margin: 12px; } }
@@ -87,9 +81,9 @@ export function exportClinicalPdfReport(sessionData) {
       <div class="s">Clean ${sqaCleanPct}%</div>
     </div>
     <div class="card">
-      <div class="k">Alerts</div>
-      <div class="v">${telemetry.retainedCount} Retained</div>
-      <div class="s">${telemetry.deferredCount} Deferred · ${telemetry.suppressedCount} Suppressed (${suppressionRate}%)</div>
+      <div class="k">Detections</div>
+      <div class="v">${telemetry.retainedCount} Critical</div>
+      <div class="s">${telemetry.deferredCount} Anomalies</div>
     </div>
   </div>
 
@@ -102,11 +96,10 @@ export function exportClinicalPdfReport(sessionData) {
       <tr>
         <th>Time</th>
         <th>Rhythm</th>
-        <th>Triage</th>
+        <th>Severity</th>
         <th>HR</th>
         <th>MAE / &theta;</th>
         <th>Signal</th>
-        <th>Review</th>
       </tr>
     </thead>
     <tbody>${eventRows}</tbody>

@@ -336,10 +336,10 @@ canvas.ae-canvas {
   font-variant-numeric: tabular-nums;
 }
 
-/* Triage Counters */
+/* Detection Counters */
 .triage-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 .triage-box {
@@ -362,7 +362,6 @@ canvas.ae-canvas {
 }
 .triage-box.retain .num   { color: var(--red); }
 .triage-box.defer .num    { color: var(--orange); }
-.triage-box.suppress .num { color: var(--green-text); }
 
 /* Event List */
 .event-list {
@@ -386,7 +385,6 @@ canvas.ae-canvas {
   flex-direction: column;
   gap: 5px;
 }
-.event-item.suppress { opacity: 0.72; }
 
 .event-top {
   display: flex;
@@ -405,7 +403,6 @@ canvas.ae-canvas {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.event-actions { display: flex; gap: 8px; margin-top: 4px; }
 
 /* Buttons */
 .btn {

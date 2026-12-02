@@ -104,8 +104,7 @@ void BleTelemetryServer::notifyTelemetry(
   uint8_t rhythmClass,
   uint16_t rPeakAmpUv,
   uint16_t retainedCount,
-  uint16_t deferredCount,
-  uint16_t suppressedCount
+  uint16_t deferredCount
 ) {
   if (!connected_ || !charTel_) return;
   uint8_t pkt[32];
@@ -128,7 +127,7 @@ void BleTelemetryServer::notifyTelemetry(
   writeU16LE(pkt + 24, rPeakAmpUv);
   writeU16LE(pkt + 26, retainedCount);
   writeU16LE(pkt + 28, deferredCount);
-  writeU16LE(pkt + 30, suppressedCount);
+  writeU16LE(pkt + 30, 0);
 
   auto* ch = static_cast<NimBLECharacteristic*>(charTel_);
   ch->setValue(pkt, sizeof(pkt));

@@ -26,8 +26,7 @@ public:
     uint8_t rhythmClass,
     uint16_t rPeakAmpUv,
     uint16_t retainedCount,
-    uint16_t deferredCount,
-    uint16_t suppressedCount
+    uint16_t deferredCount
   );
   void notifyBeatDiag(const BeatDiagEvent& ev);
 

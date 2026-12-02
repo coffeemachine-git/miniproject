@@ -235,18 +235,17 @@ static void dspAcquisitionTask(void* /*pv*/) {
       uint8_t rh = static_cast<uint8_t>(gTriage.getLastRhythm());
       uint16_t retCnt = gTriage.getRetainedCount();
       uint16_t defCnt = gTriage.getDeferredCount();
-      uint16_t supCnt = gTriage.getSuppressedCount();
       uint8_t sqaSt = static_cast<uint8_t>(gDsp.getSqaStatus());
       uint8_t sqaSc = gDsp.getSqaScore();
       float th = gAutoencoder.getTheta();
 
       gBle.notifyTelemetry(
         sqaSt, sqaSc, bat, hr, rr, hrv, pm, gLastLatUs, gLastMae, th,
-        tr, rh, gLastRpaUv, retCnt, defCnt, supCnt
+        tr, rh, gLastRpaUv, retCnt, defCnt
       );
       gWifi.notifyTelemetry(
         sqaSt, sqaSc, bat, hr, rr, hrv, pm, gLastLatUs, gLastMae, th,
-        tr, rh, gLastRpaUv, retCnt, defCnt, supCnt
+        tr, rh, gLastRpaUv, retCnt, defCnt
       );
     }
 

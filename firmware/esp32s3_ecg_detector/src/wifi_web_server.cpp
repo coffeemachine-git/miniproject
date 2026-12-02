@@ -35,7 +35,7 @@ struct WifiServerState {
   CmdCallback        onCmd         = nullptr;
   DisconnectCallback onDisconnect  = nullptr;
   int                wsClients[MAX_WS_CLIENTS] = { -1, -1, -1, -1 };
-  volatile int       inFlight      = 0;
+  int                inFlight      = 0;
   portMUX_TYPE       mux           = portMUX_INITIALIZER_UNLOCKED;
 };
 
@@ -408,8 +408,7 @@ void WifiWebServer::notifyTelemetry(
   uint8_t rhythmClass,
   uint16_t rPeakAmpUv,
   uint16_t retainedCount,
-  uint16_t deferredCount,
-  uint16_t suppressedCount
+  uint16_t deferredCount
 ) {
   if (!isConnected()) return;
   uint8_t pkt[32];
@@ -432,7 +431,7 @@ void WifiWebServer::notifyTelemetry(
   writeU16LE(pkt + 24, rPeakAmpUv);
   writeU16LE(pkt + 26, retainedCount);
   writeU16LE(pkt + 28, deferredCount);
-  writeU16LE(pkt + 30, suppressedCount);
+  writeU16LE(pkt + 30, 0);
   broadcastBinary(pkt, sizeof(pkt));
 }
 

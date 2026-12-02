@@ -146,28 +146,23 @@
       <section id="tab-triage" class="tab-panel">
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Triage</span>
-            <span id="suppressPctPill" class="pill neutral">0% filtered</span>
+            <span class="card-title">Detections</span>
           </div>
           <div class="triage-grid">
             <div class="triage-box retain">
               <div id="cntRetain" class="num">0</div>
-              <div class="lbl">Retain</div>
+              <div class="lbl">Critical</div>
             </div>
             <div class="triage-box defer">
               <div id="cntDefer" class="num">0</div>
-              <div class="lbl">Defer</div>
-            </div>
-            <div class="triage-box suppress">
-              <div id="cntSuppress" class="num">0</div>
-              <div class="lbl">Suppress</div>
+              <div class="lbl">Anomaly</div>
             </div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Events</span>
+            <span class="card-title">Detected Events</span>
             <button id="clearEventsBtn" class="text-btn">Clear</button>
           </div>
           <div id="eventList" class="event-list">

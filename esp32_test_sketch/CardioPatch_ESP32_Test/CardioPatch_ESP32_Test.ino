@@ -72,7 +72,7 @@ static const int BURST_LEN = 25;   // 100 ms per BLE ECG packet
 static const int DIAG_PTS  = 150;  // Downsampled beat overlay points
 
 enum SqaStatus   : uint8_t { SQA_CLEAN = 0, SQA_NOISY = 1, SQA_LEAD_OFF = 2 };
-enum TriageState : uint8_t { TRIAGE_NORMAL = 0, TRIAGE_SUPPRESS = 1, TRIAGE_DEFER = 2, TRIAGE_RETAIN = 3 };
+enum TriageState : uint8_t { TRIAGE_NORMAL = 0, TRIAGE_DEFER = 2, TRIAGE_RETAIN = 3 };
 enum RhythmClass : uint8_t {
   RHYTHM_NSR = 0, RHYTHM_PVC = 1, RHYTHM_BIGEMINY = 2, RHYTHM_AFIB = 3,
   RHYTHM_VTACH = 4, RHYTHM_BRADY = 5, RHYTHM_TACHY = 6, RHYTHM_APB = 7,
@@ -142,7 +142,6 @@ static volatile float gTheta        = 0.085f; // Template MAE anomaly threshold
 
 static volatile uint16_t gRetainedCnt   = 0;
 static volatile uint16_t gDeferredCnt   = 0;
-static volatile uint16_t gSuppressedCnt = 0;
 
 // Synthetic / input source mode (0=real ADC, 1=NSR, 2=PVC, 3=VTach, 4=Phone BLE Injection)
 static volatile int  simMode = START_IN_SIM_MODE ? 1 : 0;
@@ -233,7 +232,7 @@ class CmdCallbacks : public BLECharacteristicCallbacks {
       uint16_t th = (uint16_t)data[1] | ((uint16_t)data[2] << 8);
       gTheta = constrain((float)th / 10000.0f, 0.01f, 0.25f);
     } else if (cmd == 0x04) {
-      gRetainedCnt = gDeferredCnt = gSuppressedCnt = 0;
+      gRetainedCnt = gDeferredCnt = 0;
     } else if (cmd == 0x05 && len >= 2) {
       if (data[1] == 1) {
         simMode = 4;
@@ -364,7 +363,7 @@ static void sendTelemetryPacket() {
   putU16(pkt + 24, lastRpaUv);
   putU16(pkt + 26, gRetainedCnt);
   putU16(pkt + 28, gDeferredCnt);
-  putU16(pkt + 30, gSuppressedCnt);
+  putU16(pkt + 30, 0);
   gCharTel->setValue(pkt, sizeof(pkt));
   gCharTel->notify();
 }
@@ -453,9 +452,8 @@ static void processCompletedBeat(uint32_t startIdx, uint32_t endIdx, float rPeak
   for (int i = 0; i < DIAG_PTS; i++) in150[i] = (uint8_t)constrain(lroundf(seg[i] * 255.0f), 0L, 255L);
 
   if (sqaStatus != SQA_CLEAN) {
-    lastTriage = TRIAGE_SUPPRESS;
+    lastTriage = TRIAGE_NORMAL;
     lastRhythm = RHYTHM_ARTIFACT;
-    gSuppressedCnt++;
     for (int i = 0; i < DIAG_PTS; i++) rec150[i] = (uint8_t)constrain(lroundf(normTemplate[i] * 255.0f), 0L, 255L);
     sendDiagPacket(in150, rec150);
     return;
@@ -486,7 +484,7 @@ static void processCompletedBeat(uint32_t startIdx, uint32_t endIdx, float rPeak
     rec150[i] = (uint8_t)constrain(lroundf(normTemplate[i] * 255.0f), 0L, 255L);
   }
 
-  // Classify & 3-Way Triage
+  // Classify rhythm & severity
   bool aeAnom = (templateBeats >= 4) && (mae > gTheta);
   bool irregular = (rrHistCount >= 5) && (rrCv > 0.15f);
   bool premature = (rrHistCount >= 3) && (lastRrMs < meanRr * 0.80f);
@@ -640,7 +638,7 @@ void loop() {
     npki = 0.005f;
     inPeak = false;
     lastRPeakIdx = (int64_t)sampleIdx;
-    gRetainedCnt = gDeferredCnt = gSuppressedCnt = 0;
+    gRetainedCnt = gDeferredCnt = 0;
     lastTriage = TRIAGE_NORMAL;
     lastRhythm = RHYTHM_NSR;
     burstIdx = 0;

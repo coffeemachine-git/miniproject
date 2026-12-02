@@ -26,8 +26,7 @@ public:
     uint8_t rhythmClass,
     uint16_t rPeakAmpUv,
     uint16_t retainedCount,
-    uint16_t deferredCount,
-    uint16_t suppressedCount
+    uint16_t deferredCount
   );
   void notifyBeatDiag(const BeatDiagEvent& ev);
 #else
@@ -39,7 +38,7 @@ public:
   void notifyEcgBurst(uint32_t, const int16_t*, uint8_t) {}
   void notifyTelemetry(
     uint8_t, uint8_t, uint8_t, float, uint16_t, uint16_t, uint8_t,
-    uint16_t, float, float, uint8_t, uint8_t, uint16_t, uint16_t, uint16_t, uint16_t
+    uint16_t, float, float, uint8_t, uint8_t, uint16_t, uint16_t, uint16_t
   ) {}
   void notifyBeatDiag(const BeatDiagEvent&) {}
 #endif

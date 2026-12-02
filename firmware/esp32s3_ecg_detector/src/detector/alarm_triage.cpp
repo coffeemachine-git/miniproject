@@ -20,7 +20,6 @@ void AlarmTriageEngine::init() {
 void AlarmTriageEngine::resetCounters() {
   retainedCount_ = 0;
   deferredCount_ = 0;
-  suppressedCount_ = 0;
 }
 
 static uint8_t quantizeOverlayByte(float v) {
@@ -92,10 +91,9 @@ void AlarmTriageEngine::evaluateBeat(
   outEvent.inferLatencyUs = inferLatencyUs;
   outEvent.sqaScore = seg.sqaScore;
 
-  // SQA Gate (Section 5.3): suppress noisy/lead-off segments immediately
+  // SQA Gate: skip classification on noisy/lead-off segments
   if (seg.sqaStatus != SQA_CLEAN || seg.segmentCorrupted) {
-    suppressedCount_++;
-    lastTriage_ = TRIAGE_SUPPRESS;
+    lastTriage_ = TRIAGE_NORMAL;
     lastRhythm_ = RHYTHM_ARTIFACT;
     outEvent.triageState = static_cast<uint8_t>(lastTriage_);
     outEvent.rhythmClass = static_cast<uint8_t>(lastRhythm_);
@@ -172,7 +170,7 @@ void AlarmTriageEngine::evaluateBeat(
   int recentAnoms = 0;
   for (int i = 0; i < anomCount_; ++i) recentAnoms += anomHist_[i];
 
-  // 3-Way Statistical Alarm Triage (Section 9.1)
+  // Severity classification: Normal / Anomaly (TRIAGE_DEFER) / Critical (TRIAGE_RETAIN)
   TriageState triage = TRIAGE_NORMAL;
   if (cls == RHYTHM_NSR) {
     triage = TRIAGE_NORMAL;
@@ -185,12 +183,9 @@ void AlarmTriageEngine::evaluateBeat(
   ) {
     triage = TRIAGE_RETAIN;
     retainedCount_++;
-  } else if (recentAnoms >= 2 || mae > theta * 1.15f) {
+  } else {
     triage = TRIAGE_DEFER;
     deferredCount_++;
-  } else {
-    triage = TRIAGE_SUPPRESS;
-    suppressedCount_++;
   }
 
   lastTriage_ = triage;

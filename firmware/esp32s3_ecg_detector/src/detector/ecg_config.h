@@ -45,10 +45,9 @@ enum SqaStatus : uint8_t {
 };
 
 enum TriageState : uint8_t {
-  TRIAGE_NORMAL   = 0,
-  TRIAGE_SUPPRESS = 1,
-  TRIAGE_DEFER    = 2,
-  TRIAGE_RETAIN   = 3
+  TRIAGE_NORMAL = 0, // Normal Sinus / clean or unflagged segment
+  TRIAGE_DEFER  = 2, // Detected anomaly (PVC, APB, LBBB, ST-Dev, Tachy)
+  TRIAGE_RETAIN = 3  // Critical arrhythmia (VTach, AFib, Bigeminy, sustained Brady)
 };
 
 enum RhythmClass : uint8_t {
