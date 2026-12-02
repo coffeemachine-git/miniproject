@@ -1,8 +1,9 @@
 /**
  * Dual Hardware Transport Layer for CardioPatch-S3 Mobile Website
  *
- * Mode 1: 'sim' -> Connects to Hardware-Free Test Bench WebSocket (/ws/ble)
- * Mode 2: 'ble' -> Connects directly via Web Bluetooth (BLE 5.0) to a physical ESP32-S3 patch
+ * Mode 1: 'sim'  -> Connects to Hardware-Free Test Bench WebSocket (/ws/ble)
+ * Mode 2: 'ble'  -> Connects directly via Web Bluetooth (BLE 5.0) to a physical ESP32-S3 patch
+ * Mode 3: 'wifi' -> Connects directly over Wi-Fi WebSocket (ws://<ip>/ws/ble) to ESP32-S3
  */
 
 import { BLE_UUIDS, decodeBlePacket, encodeEcgInjectBurst } from './protocol.js';
@@ -12,6 +13,7 @@ export class CardioTransport {
     this.onPacket = onPacket;
     this.onStatus = onStatus;
     this.mode = 'disconnected';
+    this.wifiHost = '192.168.4.1';
     this.ws = null;
     this.wsReconnectTimer = null;
     this.bleDevice = null;
@@ -23,6 +25,53 @@ export class CardioTransport {
 
   _emitStatus(state, label, mode = this.mode) {
     if (this.onStatus) this.onStatus({ state, label, mode });
+  }
+
+  _normalizeHost(host) {
+    let clean = String(host || '').trim();
+    clean = clean.replace(/^(https?|wss?):\/\//i, '');
+    clean = clean.replace(/\/.*$/, '').trim();
+    return clean || location.host || '192.168.4.1';
+  }
+
+  connectWifi(host = location.host) {
+    const cleanHost = this._normalizeHost(host);
+    this.disconnect();
+    this.mode = 'wifi';
+    this.wifiHost = cleanHost;
+    this._emitStatus('connecting', 'Wi-Fi…', 'wifi');
+
+    const useWss = location.protocol === 'https:' && cleanHost === location.host;
+    const proto = useWss ? 'wss:' : 'ws:';
+    const wsUrl = `${proto}//${cleanHost}/ws/ble`;
+    const ws = new WebSocket(wsUrl);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this._emitStatus('connected', 'Wi-Fi', 'wifi');
+    };
+
+    ws.onmessage = (ev) => {
+      if (ev.data instanceof ArrayBuffer) {
+        const pkt = decodeBlePacket(new DataView(ev.data));
+        if (pkt && this.onPacket) this.onPacket(pkt);
+      }
+    };
+
+    ws.onclose = () => {
+      if (this.mode === 'wifi') {
+        this._emitStatus('disconnected', 'Wi-Fi Offline', 'wifi');
+        clearTimeout(this.wsReconnectTimer);
+        this.wsReconnectTimer = setTimeout(() => {
+          if (this.mode === 'wifi') this.connectWifi(this.wifiHost);
+        }, 2000);
+      }
+    };
+
+    ws.onerror = () => {
+      try { ws.close(); } catch {}
+    };
   }
 
   connectSimulator() {
@@ -131,7 +180,7 @@ export class CardioTransport {
   }
 
   async sendCommand(bytes) {
-    if (this.mode === 'sim' && this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if ((this.mode === 'sim' || this.mode === 'wifi') && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(bytes);
     } else if (this.mode === 'ble' && this.bleCmdChar) {
       await this._enqueueBleWrite(() => this._writeBleBytes(bytes));
@@ -139,8 +188,18 @@ export class CardioTransport {
   }
 
   sendEcgInjectBurst(adcSamples, leadOff = false) {
-    if (this.mode !== 'ble' || !this.bleCmdChar) return false;
     if (!adcSamples || adcSamples.length === 0) return false;
+
+    if (this.mode === 'wifi') {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN || this.ws.bufferedAmount > 4096) {
+        return false;
+      }
+      const pkt = encodeEcgInjectBurst(adcSamples, leadOff);
+      this.ws.send(pkt);
+      return true;
+    }
+
+    if (this.mode !== 'ble' || !this.bleCmdChar) return false;
     if (this._pendingBurstWrites >= 3) return false;
 
     const samples = Array.from(adcSamples);

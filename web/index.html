@@ -183,15 +183,19 @@
             <span class="card-title">Connection</span>
           </div>
           <div class="connect-grid">
-            <button id="btnConnectBle" class="btn primary">Pair BLE</button>
+            <button id="btnConnectWifi" class="btn primary">Wi-Fi</button>
+            <button id="btnConnectBle" class="btn tint">Pair BLE</button>
             <button id="btnConnectSim" class="btn subtle">Simulator</button>
+          </div>
+          <div id="wifiHostRow" class="wifi-host-row">
+            <input id="wifiHostInput" class="inj-select" value="192.168.4.1" placeholder="192.168.4.1" aria-label="ESP32 Wi-Fi IP or host" />
           </div>
         </div>
 
         <div class="card inj-card">
           <div class="card-header">
-            <span class="card-title">Phone → ESP32 Test Data (BLE)</span>
-            <span id="injStatePill" class="pill neutral">Pair BLE First</span>
+            <span class="card-title">Phone → ESP32 Test Data (Wi-Fi / BLE)</span>
+            <span id="injStatePill" class="pill neutral">Connect ESP32</span>
           </div>
 
           <div class="seg-control">
@@ -226,7 +230,7 @@
 
           <button id="injToggleBtn" class="btn primary full" type="button" disabled>Start Streaming → ESP32</button>
           <div id="injStatusNote" class="inj-note">
-            Streams 250 Hz ECG samples over BLE to test on-device detection. On the Arduino sketch, stream Normal Sinus (~6s) first so it learns its baseline template.
+            Streams 250 Hz ECG samples over Wi-Fi or BLE to test on-device detection directly on the ESP32-S3.
           </div>
         </div>
 

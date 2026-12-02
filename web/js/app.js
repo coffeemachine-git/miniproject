@@ -316,8 +316,12 @@ function parseEcgCsv(text) {
   };
 }
 
+function isHardwareTransport() {
+  return transport.mode === 'ble' || transport.mode === 'wifi';
+}
+
 function updateInjectorUi() {
-  const isBle = transport.mode === 'ble';
+  const isHw = isHardwareTransport();
   const pill = $('injStatePill');
   const toggleBtn = $('injToggleBtn');
 
@@ -329,9 +333,9 @@ function updateInjectorUi() {
   $('injHumToggle').classList.toggle('active-toggle', injState.humOn);
   $('injLeadOffToggle').classList.toggle('active-toggle', injState.leadOffOn);
 
-  toggleBtn.disabled = !isBle;
-  if (!isBle) {
-    pill.textContent = 'Pair BLE First';
+  toggleBtn.disabled = !isHw;
+  if (!isHw) {
+    pill.textContent = 'Connect ESP32';
     pill.className = 'pill neutral';
     toggleBtn.textContent = 'Start Streaming → ESP32';
     toggleBtn.className = 'btn primary full';
@@ -375,7 +379,7 @@ function pushInjectSamples(count) {
 }
 
 function injTick() {
-  if (!injState.active || transport.mode !== 'ble') return;
+  if (!injState.active || !isHardwareTransport()) return;
   const now = performance.now();
   const elapsedMs = Math.min(250, Math.max(0, now - injState.lastTickMs));
   injState.lastTickMs = now;
@@ -385,12 +389,13 @@ function injTick() {
     injState.sampleAcc -= 25;
     pushInjectSamples(25);
   }
-  $('injStatusNote').textContent =
-    `Streaming 250 Hz -> ESP32 (${injState.packetsSent} bursts sent, chunk ${transport.bleInjectChunkSize} samples).`;
+  $('injStatusNote').textContent = transport.mode === 'wifi'
+    ? `Streaming 250 Hz over Wi-Fi -> ESP32 (${injState.packetsSent} bursts sent).`
+    : `Streaming 250 Hz over BLE -> ESP32 (${injState.packetsSent} bursts sent, chunk ${transport.bleInjectChunkSize} samples).`;
 }
 
 async function startInjection() {
-  if (transport.mode !== 'ble') return;
+  if (!isHardwareTransport()) return;
   if (injState.sourceMode === 'csv' && (!injState.csvSamples || injState.csvSamples.length === 0)) {
     alert('Please choose a 250 Hz CSV file first.');
     return;
@@ -419,11 +424,11 @@ function stopInjection(sendRevertCmd = true) {
   clearInterval(injState.timerId);
   injState.timerId = null;
   injState.active = false;
-  if (sendRevertCmd && transport.mode === 'ble') {
+  if (sendRevertCmd && isHardwareTransport()) {
     transport.sendCommand(encodeInputSourceCmd(false)).catch(() => {});
   }
   $('injStatusNote').textContent =
-    'Streams 250 Hz ECG samples over BLE to test on-device detection. On the Arduino sketch, stream Normal Sinus (~6s) first so it learns its baseline template.';
+    'Streams 250 Hz ECG samples over Wi-Fi or BLE to test on-device detection directly on the ESP32-S3.';
   updateInjectorUi();
 }
 
@@ -438,7 +443,7 @@ const transport = new CardioTransport({
     $('connLabel').textContent = label;
     const dot = $('connDot');
     dot.className = 'brand-dot ' + (state === 'connected' ? 'connected' : (state === 'connecting' ? 'connecting' : ''));
-    if ((state !== 'connected' || mode !== 'ble') && injState.active) {
+    if ((state !== 'connected' || (mode !== 'ble' && mode !== 'wifi')) && injState.active) {
       stopInjection(false);
     } else {
       updateInjectorUi();
@@ -456,9 +461,37 @@ $('clearEventsBtn').addEventListener('click', () => {
   renderEventFeed();
 });
 
+$('btnConnectWifi').addEventListener('click', () => {
+  if (injState.active) stopInjection(false);
+  const host = $('wifiHostInput').value.trim() || '192.168.4.1';
+  transport.connectWifi(host);
+});
+
 $('btnConnectSim').addEventListener('click', () => {
   if (injState.active) stopInjection(false);
+  async function autoConnect() {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
+  try {
+    const res = await fetch('/api/info', ctrl ? { signal: ctrl.signal } : undefined);
+    if (res.ok) {
+      const info = await res.json();
+      if (info && info.transport === 'wifi') {
+        const host = location.host || info.ip || '192.168.4.1';
+        $('wifiHostInput').value = host;
+        transport.connectWifi(host);
+        return;
+      }
+    }
+  } catch {
+    // Fall back to simulator WebSocket when hosted by Node.js test bench
+  } finally {
+    if (tid) clearTimeout(tid);
+  }
   transport.connectSimulator();
+}
+
+autoConnect();
 });
 
 $('btnConnectBle').addEventListener('click', async () => {
@@ -595,4 +628,26 @@ function animate() {
 }
 requestAnimationFrame(animate);
 
-transport.connectSimulator();
+async function autoConnect() {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const tid = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
+  try {
+    const res = await fetch('/api/info', ctrl ? { signal: ctrl.signal } : undefined);
+    if (res.ok) {
+      const info = await res.json();
+      if (info && info.transport === 'wifi') {
+        const host = location.host || info.ip || '192.168.4.1';
+        $('wifiHostInput').value = host;
+        transport.connectWifi(host);
+        return;
+      }
+    }
+  } catch {
+    // Fall back to simulator WebSocket when hosted by Node.js test bench
+  } finally {
+    if (tid) clearTimeout(tid);
+  }
+  transport.connectSimulator();
+}
+
+autoConnect();

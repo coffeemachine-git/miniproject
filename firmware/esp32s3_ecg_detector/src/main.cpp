@@ -21,6 +21,7 @@
 #endif
 #include "detector/alarm_triage.h"
 #include "ble_telemetry.h"
+#include "wifi_web_server.h"
 
 static EcgDspPipeline        gDsp;
 #ifdef USE_ESPDL_MODEL
@@ -30,6 +31,7 @@ static Int8Autoencoder       gAutoencoder;
 #endif
 static AlarmTriageEngine     gTriage;
 static BleTelemetryServer    gBle;
+static WifiWebServer         gWifi;
 
 static QueueHandle_t gSegmentQueue = nullptr;
 static volatile PowerMode gPowerMode = POWER_LIVE_STREAM;
@@ -136,12 +138,12 @@ static void handleBleCommand(const uint8_t* data, size_t len) {
   }
 }
 
-static void handleBleDisconnect() {
-  if (gInputSource == INPUT_BLE_INJECT) {
+static void handleClientDisconnect() {
+  if (!gBle.isConnected() && !gWifi.isConnected() && gInputSource == INPUT_BLE_INJECT) {
     gInputSource = INPUT_HW_ADC;
     bleInjClear();
     gResetDspRequested = true;
-    Serial.println("[CardioPatch-S3] BLE disconnected -> Input source reverted to HW_ADC");
+    Serial.println("[CardioPatch-S3] Client disconnected -> Input source reverted to HW_ADC");
   }
 }
 
@@ -216,41 +218,45 @@ static void dspAcquisitionTask(void* /*pv*/) {
     if (burstIdx >= ECG_BURST_SAMPLES) {
       if (gPowerMode == POWER_LIVE_STREAM || gTriage.getLastTriage() == TRIAGE_RETAIN) {
         gBle.notifyEcgBurst(burstStartSample, burstUv, burstIdx);
+        gWifi.notifyEcgBurst(burstStartSample, burstUv, burstIdx);
       }
       burstIdx = 0;
     }
 
-    // 2 Hz Vital Telemetry Summary BLE notification
+    // 2 Hz Vital Telemetry Summary BLE + Wi-Fi WebSocket notification
     if (++telemetryDivider >= (ECG_SAMPLE_RATE_HZ / 2)) {
       telemetryDivider = 0;
       uint8_t bat = readBatteryPercent();
+      float hr = gTriage.getHrBpm();
+      uint16_t rr = gTriage.getLastRrMs();
+      uint16_t hrv = gTriage.getHrvRmssdMs();
+      uint8_t pm = static_cast<uint8_t>(gPowerMode);
+      uint8_t tr = static_cast<uint8_t>(gTriage.getLastTriage());
+      uint8_t rh = static_cast<uint8_t>(gTriage.getLastRhythm());
+      uint16_t retCnt = gTriage.getRetainedCount();
+      uint16_t defCnt = gTriage.getDeferredCount();
+      uint16_t supCnt = gTriage.getSuppressedCount();
+      uint8_t sqaSt = static_cast<uint8_t>(gDsp.getSqaStatus());
+      uint8_t sqaSc = gDsp.getSqaScore();
+      float th = gAutoencoder.getTheta();
+
       gBle.notifyTelemetry(
-        static_cast<uint8_t>(gDsp.getSqaStatus()),
-        gDsp.getSqaScore(),
-        bat,
-        gTriage.getHrBpm(),
-        gTriage.getLastRrMs(),
-        gTriage.getHrvRmssdMs(),
-        static_cast<uint8_t>(gPowerMode),
-        gLastLatUs,
-        gLastMae,
-        gAutoencoder.getTheta(),
-        static_cast<uint8_t>(gTriage.getLastTriage()),
-        static_cast<uint8_t>(gTriage.getLastRhythm()),
-        gLastRpaUv,
-        gTriage.getRetainedCount(),
-        gTriage.getDeferredCount(),
-        gTriage.getSuppressedCount()
+        sqaSt, sqaSc, bat, hr, rr, hrv, pm, gLastLatUs, gLastMae, th,
+        tr, rh, gLastRpaUv, retCnt, defCnt, supCnt
+      );
+      gWifi.notifyTelemetry(
+        sqaSt, sqaSc, bat, hr, rr, hrv, pm, gLastLatUs, gLastMae, th,
+        tr, rh, gLastRpaUv, retCnt, defCnt, supCnt
       );
     }
 
 #ifndef SIM_SERIAL_INPUT
-    // 1 Hz USB Serial status output for live monitoring during Phone BLE testing
+    // 1 Hz USB Serial status output for live monitoring during Phone BLE / Wi-Fi testing
     if (++logDivider >= ECG_SAMPLE_RATE_HZ) {
       logDivider = 0;
       Serial.printf(
-        "[CardioPatch-S3] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.4f | TRIAGE=%u | RHYTHM=%u | LAT=%.1f ms | BLE=%s\n",
-        (gInputSource == INPUT_BLE_INJECT) ? "BLE_INJ" : "HW_ADC",
+        "[CardioPatch-S3] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.4f | TRIAGE=%u | RHYTHM=%u | LAT=%.1f ms | BLE=%s | WIFI=%d | HEAP=%u\n",
+        (gInputSource == INPUT_BLE_INJECT) ? "NET_INJ" : "HW_ADC",
         gTriage.getHrBpm(),
         gTriage.getLastRrMs(),
         gDsp.getSqaScore(),
@@ -258,7 +264,9 @@ static void dspAcquisitionTask(void* /*pv*/) {
         static_cast<unsigned>(gTriage.getLastTriage()),
         static_cast<unsigned>(gTriage.getLastRhythm()),
         static_cast<float>(gLastLatUs) / 1000.0f,
-        gBle.isConnected() ? "Connected" : "Advertising"
+        gBle.isConnected() ? "Connected" : "Advertising",
+        gWifi.clientCount(),
+        static_cast<unsigned>(esp_get_free_heap_size())
       );
     }
 #endif
@@ -294,13 +302,14 @@ static void tinyMlInferenceTask(void* /*pv*/) {
       // Visual LED alert on RETAIN critical arrhythmia
       digitalWrite(PIN_STATUS_LED, (diagEvent.triageState == TRIAGE_RETAIN) ? HIGH : LOW);
 
-      // Broadcast Beat Diagnostic + Autoencoder Reconstruction Overlay over BLE
+      // Broadcast Beat Diagnostic + Autoencoder Reconstruction Overlay over BLE & Wi-Fi
       // In EVENT_BURST power mode, only transmit anomalous or periodic beats to save battery
       if (gPowerMode == POWER_LIVE_STREAM ||
           diagEvent.triageState == TRIAGE_RETAIN ||
           diagEvent.triageState == TRIAGE_DEFER ||
           (seg.beatId % 5 == 0)) {
         gBle.notifyBeatDiag(diagEvent);
+        gWifi.notifyBeatDiag(diagEvent);
       }
     }
   }
@@ -321,7 +330,8 @@ void setup() {
   gDsp.init();
   gAutoencoder.init();
   gTriage.init();
-  gBle.init(handleBleCommand, handleBleDisconnect);
+  gWifi.init(handleBleCommand, handleClientDisconnect);
+  gBle.init(handleBleCommand, handleClientDisconnect);
 
   gSegmentQueue = xQueueCreate(4, sizeof(RrSegmentMsg));
 
@@ -330,6 +340,8 @@ void setup() {
   xTaskCreatePinnedToCore(tinyMlInferenceTask, "tinyml_core1", 12288, nullptr, 4, nullptr, 1);
 
   Serial.println("[CardioPatch-S3] Dual-Core ESP32-S3 ECG Detector Ready (BLE 5.0 + INT8 TinyML)");
+  Serial.printf("[CardioPatch-S3] Wi-Fi AP Ready: SSID=CardioPatch-S3 PASS=cardiopatch URL=http://%s | FreeHeap=%u B\n",
+    gWifi.getIpStr(), static_cast<unsigned>(esp_get_free_heap_size()));
 }
 
 void loop() {
