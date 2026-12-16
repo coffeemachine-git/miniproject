@@ -214,7 +214,8 @@ static esp_err_t staticAssetHandler(httpd_req_t* req) {
     if (strcmp(lookupUri, kWebAssets[i].uri) == 0) {
       httpd_resp_set_type(req, kWebAssets[i].contentType);
       httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
-      httpd_resp_set_hdr(req, "Cache-Control", "public, max-age=3600");
+      httpd_resp_set_hdr(req, "Cache-Control", "no-cache, no-store, must-revalidate");
+      httpd_resp_set_hdr(req, "Pragma", "no-cache");
       return httpd_resp_send(
         req,
         reinterpret_cast<const char*>(kWebAssets[i].data),

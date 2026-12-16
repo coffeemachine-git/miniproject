@@ -6,7 +6,7 @@
  * Mode 3: 'wifi' -> Connects directly over Wi-Fi WebSocket (ws://<ip>/ws/ble) to ESP32-S3
  */
 
-import { BLE_UUIDS, decodeBlePacket, encodeEcgInjectBurst } from './protocol.js';
+import { BLE_UUIDS, decodeBlePacket, encodeEcgInjectBurst } from './protocol.js?v=3';
 
 export class CardioTransport {
   constructor({ onPacket, onStatus }) {

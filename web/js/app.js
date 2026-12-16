@@ -2,16 +2,16 @@
  * CardioPatch Mobile Companion Controller
  */
 
-import { CardioTransport } from './transport.js';
-import { EcgScopeChart, AutoencoderChart } from './charts.js';
+import { CardioTransport } from './transport.js?v=3';
+import { EcgScopeChart, AutoencoderChart } from './charts.js?v=3';
 import {
   encodePowerModeCmd,
   encodeThetaCmd,
   encodeResetCountersCmd,
   encodeInputSourceCmd
-} from './protocol.js';
-import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js';
-import { exportClinicalPdfReport } from './pdf_report.js';
+} from './protocol.js?v=3';
+import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js?v=3';
+import { exportClinicalPdfReport } from './pdf_report.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 
@@ -273,7 +273,7 @@ const injState = {
 function initInjectorPresets() {
   const sel = $('injRhythmSelect');
   sel.innerHTML = Object.values(RHYTHM_PRESETS)
-    .map((p) => `<option value="${p.id}">${p.name} (${p.defaultHr})</option>`)
+    .map((p) => `<option value="${p.id}">${p.name}</option>`)
     .join('');
   sel.value = 'NSR';
 }
@@ -526,6 +526,13 @@ $('injLeadOffToggle').addEventListener('click', () => {
   injState.leadOffOn = !injState.leadOffOn;
   phoneSynth.leadOff = injState.leadOffOn;
   updateInjectorUi();
+});
+
+$('injSampleSelect').addEventListener('change', () => {
+  injState.csvSamples = null;
+  if (injState.active && injState.sourceMode === 'csv') {
+    loadSelectedBuiltInSample().catch(() => {});
+  }
 });
 
 $('injLoadSampleBtn').addEventListener('click', async () => {

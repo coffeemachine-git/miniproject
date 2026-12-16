@@ -2,7 +2,7 @@
  * Local ECG Summary Report Generator (Zero Cloud Upload)
  */
 
-import { renderEcgStripDataUrl } from './charts.js';
+import { renderEcgStripDataUrl } from './charts.js?v=3';
 
 export function exportClinicalPdfReport(sessionData) {
   const {
