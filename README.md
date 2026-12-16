@@ -1,4 +1,4 @@
-# CardioPatch — Wearable ESP32 ECG Monitor & On-Device TinyML Anomaly Detector
+# CardioPatch - Wearable ESP32 ECG Monitor & On-Device TinyML Anomaly Detector
 
 **CardioPatch** is an end-to-end wearable single-lead chest ECG monitoring and arrhythmia detection system built around an **ESP32 / ESP32-S3** microcontroller, **BLE 5.0 binary GATT telemetry**, an **on-device INT8-quantized DNN autoencoder**, a **Signal Quality Assessment (SQA) gate**, **3-way statistical alarm triage**, a **mobile Web Bluetooth companion app**, and a **hardware-free Node.js test bench**.
 
@@ -115,7 +115,7 @@ Combining `MAE > θ`, median-of-5 heart rate (`hrBpm`), RR coefficient of variat
 - **`TRIAGE_NORMAL (0)`:** Normal sinus beat.
 - **`TRIAGE_RETAIN (3)`:** Immediate critical alert (`VTACH`, `AFIB`, `BIGEMINY`, repeated `BRADY`, or ≥3 anomalies in last 6 beats with `MAE > 1.35θ`). Drives `PIN_STATUS_LED` `HIGH` and always sends BLE packets even in Low-Power mode.
 - **`TRIAGE_DEFER (2)`:** Borderline/ectopic event (`≥2` recent anomalies or `MAE > 1.15θ`) queued in the mobile app's **Alerts** tab for user `Confirm` / `Ignore` review.
-- **`TRIAGE_SUPPRESS (1)`:** Isolated borderline blip or SQA-rejected motion/lead-off artifact — suppressed from alarming.
+- **`TRIAGE_SUPPRESS (1)`:** Isolated borderline blip or SQA-rejected motion/lead-off artifact - suppressed from alarming.
 
 ---
 
@@ -153,7 +153,7 @@ Both firmwares and `web/js/protocol.js` implement the identical custom GATT serv
 
 ## 5. Step-by-Step Guide: Flash ESP32 & Test Detection With Phone-Injected Data
 
-Follow these steps to flash an ESP32 and feed ECG waveforms into it **from your phone over BLE** — **no AD8232 sensor or electrodes required**.
+Follow these steps to flash an ESP32 and feed ECG waveforms into it **from your phone over BLE** - **no AD8232 sensor or electrodes required**.
 
 ### Prerequisites
 - **Hardware:** Any supported ESP32 board (**ESP32 DevKit V1**, **ESP32-C3**, or **ESP32-S3**) + a **USB data cable** (not charge-only).
@@ -168,7 +168,7 @@ Follow these steps to flash an ESP32 and feed ECG waveforms into it **from your 
 
 Choose **Track A** (fastest, works on any ESP32) or **Track B** (ESP32-S3 with the INT8 DNN autoencoder).
 
-#### Track A — Arduino IDE (ESP32 DevKit V1 / ESP32-S3 / ESP32-C3)
+#### Track A - Arduino IDE (ESP32 DevKit V1 / ESP32-S3 / ESP32-C3)
 1. Install **Arduino IDE** and open **File → Preferences → Additional Boards Manager URLs**, then add:
    ```text
    https://espressif.github.io/arduino-esp32/package_esp32_index.json
@@ -186,16 +186,16 @@ Choose **Track A** (fastest, works on any ESP32) or **Track B** (ESP32-S3 with t
    Serial commands: [r] Real AD8232  [s] Sim NSR  [p] Sim PVC  [t] Sim VTach
    ```
 
-#### Track B — PlatformIO (ESP32-S3 + INT8 TinyML)
+#### Track B - PlatformIO (ESP32-S3 + INT8 TinyML)
 1. Ensure PlatformIO CLI (or the VS Code PlatformIO IDE extension) is installed.
 2. Connect your ESP32-S3 via USB and upload **either** firmware environment:
-   - **Option B1 — ESP-DL v3 1D-CNN Autoencoder (Recommended, PIE SIMD accelerated, `19.8 KB` PTB-XL model pre-installed in [`espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h)):**
+   - **Option B1 - ESP-DL v3 1D-CNN Autoencoder (Recommended, PIE SIMD accelerated, `19.8 KB` PTB-XL model pre-installed in [`espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h)):**
      ```powershell
      git clone --depth 1 https://github.com/espressif/esp-dl.git firmware/esp32s3_ecg_detector/components/esp-dl
      cd firmware/esp32s3_ecg_detector
      pio run -e esp32s3_espdl -t upload
      ```
-   - **Option B2 — Direct C++ INT8 Dense Autoencoder (`model_weights.h`, zero extra components):**
+   - **Option B2 - Direct C++ INT8 Dense Autoencoder (`model_weights.h`, zero extra components):**
      ```powershell
      cd firmware/esp32s3_ecg_detector
      pio run -e esp32s3_patch -t upload
@@ -214,9 +214,9 @@ Choose **Track A** (fastest, works on any ESP32) or **Track B** (ESP32-S3 with t
 
 ### Step 2: Open the Web App on Your Phone (Web Bluetooth Secure Context)
 
-Web Bluetooth (`navigator.bluetooth`) requires a **Secure Context** — browsers allow it on **`https://...`** or **`http://localhost`**, and **block** it on plain `http://192.168.x.x:8080`. Pick **one** of these three ways to open the web app on your phone:
+Web Bluetooth (`navigator.bluetooth`) requires a **Secure Context** - browsers allow it on **`https://...`** or **`http://localhost`**, and **block** it on plain `http://192.168.x.x:8080`. Pick **one** of these three ways to open the web app on your phone:
 
-1. **Option 1 — USB Debugging + `adb reverse` (Android, easiest local setup):**
+1. **Option 1 - USB Debugging + `adb reverse` (Android, easiest local setup):**
    - On your PC, start the local server:
      ```powershell
      node testbench/server.mjs
@@ -226,10 +226,10 @@ Web Bluetooth (`navigator.bluetooth`) requires a **Secure Context** — browsers
      adb reverse tcp:8080 tcp:8080
      ```
    - On your phone's Chrome, open **`http://localhost:8080/`**. Because `localhost` is a Secure Context, Web Bluetooth works over plain HTTP!
-2. **Option 2 — HTTPS Tunnel or Static HTTPS Hosting (Android & iOS Bluefy):**
+2. **Option 2 - HTTPS Tunnel or Static HTTPS Hosting (Android & iOS Bluefy):**
    - **Tunnel:** Run `node testbench/server.mjs` and expose port `8080` over HTTPS (e.g., `cloudflared tunnel --url http://localhost:8080` or `ngrok http 8080`), then open the `https://...` URL on your phone.
    - **Static Hosting:** Deploy the self-contained [`web/`](web/index.html) folder to GitHub Pages, Netlify, or Cloudflare Pages (all files in `web/` have zero backend dependencies for BLE mode).
-3. **Option 3 — LAN Flag (Android Chrome local Wi-Fi testing):**
+3. **Option 3 - LAN Flag (Android Chrome local Wi-Fi testing):**
    - Start `node testbench/server.mjs` (prints your PC's LAN IP, e.g., `http://192.168.1.50:8080/`).
    - On Android Chrome, open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<YOUR_PC_LAN_IP>:8080`, set to **Enabled**, and relaunch Chrome.
 
@@ -260,7 +260,7 @@ Stay on the **Device** tab. Directly under **Connection**, locate the **Phone �
 4. Return to the **Device** tab (while keeping streaming active!) and trigger test pathologies to verify on-device ESP32 detection:
    - **`VTach (174 BPM)`:**
      - **Expected on ESP32:** Pan-Tompkins tracks ~174 BPM, MAE spikes above $\theta$, `AlarmTriageEngine` classifies `VTach` + `TRIAGE_RETAIN`, and the ESP32's **on-board LED (`PIN_LED` / `PIN_STATUS_LED`) turns ON**.
-     - **Expected on Phone:** Red **`Critical — Ventricular Tachycardia / VTach`** banner appears at the top, **Alerts** badge increments, and `Retain` counter increases on the **Alerts** tab.
+     - **Expected on Phone:** Red **`Critical - Ventricular Tachycardia / VTach`** banner appears at the top, **Alerts** badge increments, and `Retain` counter increases on the **Alerts** tab.
    - **`PVC (76 BPM)` or `Bigeminy (82 BPM)`:**
      - **Expected:** Ectopic wide beats produce MAE spikes above $\theta$ on the Autoencoder overlay, firing **`Defer`** (PVC) or **`Retain`** (Bigeminy) events with **`Confirm` / `Ignore`** buttons on the **Alerts** tab.
    - **`AFib (108 BPM)` or `Bradycardia (42 BPM)`:**
@@ -270,14 +270,14 @@ Stay on the **Device** tab. Directly under **Connection**, locate the **Phone �
      - **50 Hz Hum:** The ESP32's `50 Hz` Q=12 notch filter strips the mains hum cleanly so `SQA` remains `Clean` and no false alarms fire.
    - **`Lead-Off` toggle:**
      - Sets bit `0` of packet `0x06` flags, driving the ESP32 into `SQA_LEAD_OFF` (`sqaScore = 0%`), displaying **`Lead Off`** and **`Electrode disconnected`** on the phone.
-5. Tap **`Stop Streaming (Return to ADC)`** when done — the phone sends `0x05 0x00` and the ESP32 reverts to reading its physical ADC pin.
+5. Tap **`Stop Streaming (Return to ADC)`** when done - the phone sends `0x05 0x00` and the ESP32 reverts to reading its physical ADC pin.
 
 #### B. Test with Built-In Clinical PTB-XL Strips or Your Own 250 Hz CSV
 1. On the **Device** tab inside **Phone → ESP32 Test Data (BLE)**, select **`CSV File`**.
 2. Either pick one of the **5 pre-loaded unseen PTB-XL Fold 10 clinical strips** (`Normal Sinus ID 57`, `Myocardial Infarction ID 723`, `Conduction Disturbance ID 65`, `ST/T Change ID 167`, `Hypertrophy ID 1219` from [`web/samples/`](web/samples/ptbxl_fold10_norm_id57.csv)) and tap **`Load Clinical Strip`**, **or** tap **Choose custom 250 Hz CSV** for your own `.csv`/`.txt` file:
    - **Supported formats:** 1-column (`sample`) or 2-column (`time_or_index,value`), optional header/comment (`#`) lines, comma/semicolon/whitespace delimiters.
    - **Auto-detected units:** Values in `0..4095` with max `> 20` are sent directly as 12-bit ADC integers; smaller values (e.g., `-1.5` to `+2.0`) are treated as **mV** and scaled via `round(2048 + mv * 600)`.
-3. Tap **`Start Streaming → ESP32`** — the phone loops your CSV continuously at `250 Hz` into the ESP32's detector pipeline.
+3. Tap **`Start Streaming → ESP32`** - the phone loops your CSV continuously at `250 Hz` into the ESP32's detector pipeline.
 
 ---
 
@@ -324,7 +324,7 @@ The trained model installed in [`espdl_model_config.h`](firmware/esp32s3_ecg_det
 
 ### Retraining the INT8 Autoencoder Weights
 - **ESP-DL v3 1D-CNN Autoencoder on Google Colab (PIE SIMD Accelerated, Recommended):**
-  - **Icentia11k (250 Hz Chest Patch, Streaming + Google Drive Cache):** Open [`training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb) — streams directly from PhysioNet without needing 250 GB disk and saves weights + cache to your Google Drive.
+  - **Icentia11k (250 Hz Chest Patch, Streaming + Google Drive Cache):** Open [`training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_Icentia11k_ESPDL_Colab.ipynb) - streams directly from PhysioNet without needing 250 GB disk and saves weights + cache to your Google Drive.
   - **PTB-XL (~1.7 GB):** Open [`training/CardioPatch_PTBXL_ESPDL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_ESPDL_Colab.ipynb) (already pre-trained and installed in the repo).
   - Deploy updated `.espdl` exports: replace [`firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h`](firmware/esp32s3_ecg_detector/src/detector/espdl_model_config.h), clone `espressif/esp-dl` into `firmware/esp32s3_ecg_detector/components/esp-dl`, and flash:
   ```powershell

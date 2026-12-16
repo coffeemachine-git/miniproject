@@ -1,7 +1,7 @@
 /**
  * High-DPI Apple Light-Theme Canvas Renderers
- *   1. EcgScopeChart    — 250 Hz 25 mm/s scrolling ECG grid
- *   2. AutoencoderChart — Input x vs Reconstructed x_hat + MAE residual shading
+ *   1. EcgScopeChart    - 250 Hz 25 mm/s scrolling ECG grid
+ *   2. AutoencoderChart - Input x vs Reconstructed x_hat + MAE residual shading
  */
 
 function resizeCanvas(canvas) {

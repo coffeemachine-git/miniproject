@@ -27,11 +27,11 @@ pip install wfdb pandas numpy scipy scikit-learn tensorflow tensorflow-model-opt
 
 - **Only 47 unique patients** (48 half-hour records from 1975–1979; records `201` and `202` come from the same subject) recorded on analog Del Mar Avionics magnetic tape cassettes.
 - **Severe patient concentration:** Several arrhythmia classes come mostly from 1–3 individuals, so models trained solely on `mitdb` tend to memorize patient-specific QRS shapes rather than generalizable pathology.
-- **Proper role today:** Treat **MIT-BIH (`DS2`)** as the **"MNIST of ECG"**—an **unseen zero-shot external benchmark** to verify that a model trained on **Icentia11k** or **PTB-XL** still detects classic arrhythmias without overfitting. Pair it with **`nstdb`** (MIT-BIH Noise Stress Test: `bw`, `ma`, `em`) for realistic motion/EMG noise augmentation and **`incartdb`** (75 records @ `257 Hz`) for additional cross-dataset testing.
+- **Proper role today:** Treat **MIT-BIH (`DS2`)** as the **"MNIST of ECG"**-an **unseen zero-shot external benchmark** to verify that a model trained on **Icentia11k** or **PTB-XL** still detects classic arrhythmias without overfitting. Pair it with **`nstdb`** (MIT-BIH Noise Stress Test: `bw`, `ma`, `em`) for realistic motion/EMG noise augmentation and **`incartdb`** (75 records @ `257 Hz`) for additional cross-dataset testing.
 
 ### Quick Loaders for Recommended Datasets
 
-#### Option A — Pull a Manageable Subset of Icentia11k (Native `250 Hz` Chest Patch)
+#### Option A - Pull a Manageable Subset of Icentia11k (Native `250 Hz` Chest Patch)
 ```python
 import wfdb
 
@@ -46,7 +46,7 @@ sig = wfdb.rdrecord("icentia_sub/p00/p00000/p00000_s00")  # Already 250 Hz!
 ann = wfdb.rdann("icentia_sub/p00/p00000/p00000_s00", "atr")
 ```
 
-#### Option B — Load PTB-XL Lead II (Exact `2:1` Decimation `500 Hz → 250 Hz`)
+#### Option B - Load PTB-XL Lead II (Exact `2:1` Decimation `500 Hz → 250 Hz`)
 ```python
 import pandas as pd
 import wfdb
@@ -103,7 +103,7 @@ The repository includes a baseline script at [`training/train_mitbih_tflite.py`]
 
 ### Step 1: Enforce Strict Patient-Disjoint Splits
 
-Never split beats randomly or sequentially across mixed recordings—beats from the same patient will leak into both train and test.
+Never split beats randomly or sequentially across mixed recordings-beats from the same patient will leak into both train and test.
 
 - **PTB-XL:** Use the official `strat_fold` column (`1–8` train, `9` validation, `10` test).
 - **Icentia11k:** Split strictly by **patient ID directory** (e.g., 70% train patients / 15% val patients / 15% test patients).
@@ -209,9 +209,9 @@ After flashing your retrained weights to the ESP32-S3 (`pio run -e esp32s3_patch
 
 ## 5. Run Phase 3 Training Now (Google Colab or Local CLI)
 
-The ready-to-run **PTB-XL QAT INT8 trainer** ([`training/train_ptbxl_int8.py`](training/train_ptbxl_int8.py)) implements the entire pipeline above—official `strat_fold` patient splits (Folds 1–8 / 9 / 10), firmware-matched causal 250 Hz biquads, PyTorch FP32 → symmetric INT8 QAT, Fold 9 ROC calibration, zero-shot MIT-BIH `DS2` validation, and direct export to `model_weights.h`, `model_weights.json`, and Fold 10 Phone BLE `.csv` strips.
+The ready-to-run **PTB-XL QAT INT8 trainer** ([`training/train_ptbxl_int8.py`](training/train_ptbxl_int8.py)) implements the entire pipeline above-official `strat_fold` patient splits (Folds 1–8 / 9 / 10), firmware-matched causal 250 Hz biquads, PyTorch FP32 → symmetric INT8 QAT, Fold 9 ROC calibration, zero-shot MIT-BIH `DS2` validation, and direct export to `model_weights.h`, `model_weights.json`, and Fold 10 Phone BLE `.csv` strips.
 
-### Option A — One-Click Training on Google Colab (Recommended, Free T4 GPU)
+### Option A - One-Click Training on Google Colab (Recommended, Free T4 GPU)
 
 Choose either dataset/backend:
 - **Icentia11k (250 Hz Chest Patch, Streaming + Google Drive Cache) → ESP-DL v3 1D-CNN (Closest Match to CardioPatch):**
@@ -225,7 +225,7 @@ Choose either dataset/backend:
   - [Launch `CardioPatch_PTBXL_Colab.ipynb`](https://colab.research.google.com/github/coffeemachine-git/miniproject/blob/main/training/CardioPatch_PTBXL_Colab.ipynb) (file: [`training/CardioPatch_PTBXL_Colab.ipynb`](training/CardioPatch_PTBXL_Colab.ipynb))
   - Deploy: copy `model_weights.h` → [`firmware/esp32s3_ecg_detector/src/detector/model_weights.h`](firmware/esp32s3_ecg_detector/src/detector/model_weights.h) and `model_weights.json` → [`testbench/model_weights.json`](testbench/model_weights.json), then run `node testbench/run_benchmarks.mjs` and `pio run -e esp32s3_patch -t upload`.
 
-### Option B — Local Python CLI
+### Option B - Local Python CLI
 ```powershell
 pip install torch wfdb scipy scikit-learn pandas onnx onnxscript
 pip install git+https://github.com/espressif/esp-ppq.git

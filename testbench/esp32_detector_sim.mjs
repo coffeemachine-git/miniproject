@@ -600,7 +600,7 @@ export class Esp32DetectorEngine {
         this.peakIdx = this.sampleIdx;
       }
     } else if (this.inPeak) {
-      // Peak ended — refine exact local maximum of filtered ECG within [-34, 0] samples
+      // Peak ended - refine exact local maximum of filtered ECG within [-34, 0] samples
       this.inPeak = false;
       this.spki = 0.125 * this.peakVal + 0.875 * this.spki;
 

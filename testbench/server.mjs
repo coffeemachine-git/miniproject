@@ -1,6 +1,6 @@
 /**
  * CardioPatch-S3 Hardware-Free Test Bench & Mobile Web Server
- * Zero external dependencies — pure Node.js HTTP + RFC 6455 WebSocket server.
+ * Zero external dependencies - pure Node.js HTTP + RFC 6455 WebSocket server.
  *
  * Endpoints:
  *   GET  /            -> Mobile Companion Website (PWA)
@@ -490,7 +490,7 @@ function getLocalLanIp() {
 server.listen(PORT, '0.0.0.0', () => {
   const lanIp = getLocalLanIp();
   console.log('====================================================================');
-  console.log('  CardioPatch-S3 — Hardware-Free Test Bench & Mobile Web Server');
+  console.log('  CardioPatch-S3 - Hardware-Free Test Bench & Mobile Web Server');
   console.log('====================================================================');
   console.log(`  Test Bench (Workbench):  http://localhost:${PORT}/workbench`);
   console.log(`  Mobile Website (Local):  http://localhost:${PORT}/`);

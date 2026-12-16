@@ -107,7 +107,7 @@ export function exportClinicalPdfReport(sessionData) {
 
   <div class="footer">
     <span>CardioPatch Local Report</span>
-    <span>Prototype only — not a medical diagnostic device.</span>
+    <span>Prototype only - not a medical diagnostic device.</span>
   </div>
 </body>
 </html>`;

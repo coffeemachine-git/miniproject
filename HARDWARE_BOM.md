@@ -22,14 +22,14 @@ Total prototype cost: **~$10–$18 USD** (**~₹1,000–₹1,500 INR**)
 
 ## 2. Wiring (3.3V Only)
 
-> **Safety Warning:** Power the AD8232 from **3.3V only** (never 5V). Run on battery when wearing electrodes — **never** plug in a wall charger or laptop USB while electrodes are attached to your body. This is a student/hobby prototype, not a medical device.
+> **Safety Warning:** Power the AD8232 from **3.3V only** (never 5V). Run on battery when wearing electrodes - **never** plug in a wall charger or laptop USB while electrodes are attached to your body. This is a student/hobby prototype, not a medical device.
 
 ### ESP32 DevKit V1 (Default)
 | AD8232 Pin | ESP32 Pin | Purpose |
 | :--- | :--- | :--- |
 | `GND` | `GND` | Ground |
 | `3.3V` | `3.3V` | Power |
-| `OUTPUT` | `GPIO 34` | Analog ECG (ADC1 — safe with BLE) |
+| `OUTPUT` | `GPIO 34` | Analog ECG (ADC1 - safe with BLE) |
 | `LO+` | `GPIO 23` | Lead-off detect + |
 | `LO-` | `GPIO 22` | Lead-off detect - |
 | `SDN` | `GPIO 26` | Shutdown enable (active high) |

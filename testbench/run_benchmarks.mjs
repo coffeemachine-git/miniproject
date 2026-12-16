@@ -83,7 +83,7 @@ function check(name, cond, detail) {
 }
 
 console.log('====================================================================');
-console.log('  ESP32-S3 CardioPatch — Automated Hardware-Free Validation Suite');
+console.log('  ESP32-S3 CardioPatch - Automated Hardware-Free Validation Suite');
 console.log('====================================================================\n');
 
 console.log('1) Cardiac Rhythm Classification & INT8 Autoencoder Benchmarks:');

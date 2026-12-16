@@ -15,6 +15,38 @@ import { exportClinicalPdfReport } from './pdf_report.js';
 
 const $ = (id) => document.getElementById(id);
 
+// Tactile button press feedback (works reliably on both touch and mouse)
+document.addEventListener('pointerdown', (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+  if (!btn || btn.disabled) return;
+  btn.classList.add('is-pressed');
+  btn.dataset.pressAt = String(Date.now());
+  if (navigator.vibrate) {
+    try { navigator.vibrate(10); } catch {}
+  }
+});
+
+function releasePressedButtons() {
+  const now = Date.now();
+  document.querySelectorAll('button.is-pressed').forEach((btn) => {
+    const elapsed = now - Number(btn.dataset.pressAt || 0);
+    const delay = Math.max(0, 130 - elapsed);
+    setTimeout(() => btn.classList.remove('is-pressed'), delay);
+  });
+}
+document.addEventListener('pointerup', releasePressedButtons);
+document.addEventListener('pointercancel', releasePressedButtons);
+
+function flashButtonLabel(btn, tempText, ms = 1000) {
+  if (!btn) return;
+  if (!btn.dataset.origText) btn.dataset.origText = btn.textContent;
+  btn.textContent = tempText;
+  clearTimeout(btn._flashTimer);
+  btn._flashTimer = setTimeout(() => {
+    btn.textContent = btn.dataset.origText;
+  }, ms);
+}
+
 const ecgChart = new EcgScopeChart($('ecgCanvas'), 1000);
 const aeChart = new AutoencoderChart($('aeCanvas'));
 
@@ -241,7 +273,7 @@ const injState = {
 function initInjectorPresets() {
   const sel = $('injRhythmSelect');
   sel.innerHTML = Object.values(RHYTHM_PRESETS)
-    .map((p) => `<option value="${p.id}">${p.name} (${p.defaultHr} BPM)</option>`)
+    .map((p) => `<option value="${p.id}">${p.name} (${p.defaultHr})</option>`)
     .join('');
   sel.value = 'NSR';
 }
@@ -307,17 +339,17 @@ function updateInjectorUi() {
   if (!isHw) {
     pill.textContent = 'Offline';
     pill.className = 'pill neutral';
-    toggleBtn.textContent = 'Start Test';
+    toggleBtn.textContent = 'Start';
     toggleBtn.className = 'btn primary full';
   } else if (injState.active) {
     pill.textContent = 'Testing';
     pill.className = 'pill green';
-    toggleBtn.textContent = 'Stop Test';
+    toggleBtn.textContent = 'Stop';
     toggleBtn.className = 'btn danger full';
   } else {
-    pill.textContent = 'Live Sensor';
+    pill.textContent = 'Sensor';
     pill.className = 'pill amber';
-    toggleBtn.textContent = 'Start Test';
+    toggleBtn.textContent = 'Start';
     toggleBtn.className = 'btn primary full';
   }
 }
@@ -438,6 +470,7 @@ $('ackCriticalBtn').addEventListener('click', () => {
 $('clearEventsBtn').addEventListener('click', () => {
   session.events = [];
   renderEventFeed();
+  flashButtonLabel($('clearEventsBtn'), 'Cleared', 900);
 });
 
 $('btnConnectWifi').addEventListener('click', () => {
@@ -474,8 +507,13 @@ $('injRhythmSelect').addEventListener('change', (e) => {
   phoneSynth.setRhythm(e.target.value, true);
 });
 
+let motionHighlightTimer = null;
 $('injMotionBtn').addEventListener('click', () => {
   phoneSynth.triggerMotionBurst(3.5);
+  const btn = $('injMotionBtn');
+  btn.classList.add('active-toggle');
+  clearTimeout(motionHighlightTimer);
+  motionHighlightTimer = setTimeout(() => btn.classList.remove('active-toggle'), 3500);
 });
 
 $('injHumToggle').addEventListener('click', () => {
@@ -493,9 +531,10 @@ $('injLeadOffToggle').addEventListener('click', () => {
 $('injLoadSampleBtn').addEventListener('click', async () => {
   try {
     await loadSelectedBuiltInSample();
+    flashButtonLabel($('injLoadSampleBtn'), 'Loaded', 1200);
   } catch (err) {
     injState.csvSamples = null;
-    $('injCsvMeta').textContent = `Could not load recording: ${err.message || err}`;
+    $('injCsvMeta').textContent = `Could not load: ${err.message || err}`;
   }
 });
 
@@ -553,6 +592,7 @@ $('resetSessionBtn').addEventListener('click', () => {
   renderEventFeed();
   updateTriageBadge();
   transport.sendCommand(encodeResetCountersCmd());
+  flashButtonLabel($('resetSessionBtn'), 'Done', 900);
 });
 
 $('exportPdfBtn').addEventListener('click', () => {

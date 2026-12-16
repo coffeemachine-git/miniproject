@@ -1,5 +1,5 @@
 /*
- * CardioPatch — Standalone ESP32 + AD8232 BLE Test Sketch (Arduino IDE)
+ * CardioPatch - Standalone ESP32 + AD8232 BLE Test Sketch (Arduino IDE)
  *
  * Zero external libraries required (uses built-in ESP32 Arduino BLE stack).
  * Works with ESP32 DevKit V1, ESP32-S3, and ESP32-C3.
@@ -28,7 +28,7 @@
 #define START_IN_SIM_MODE 0
 
 // ============================================================================
-// Board-Aware Safe ADC1 & GPIO Pinout (3.3V ONLY — NEVER power AD8232 at 5V)
+// Board-Aware Safe ADC1 & GPIO Pinout (3.3V ONLY - NEVER power AD8232 at 5V)
 // ============================================================================
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   static const int PIN_ECG_ADC  = 4;   // ADC1_CH3
@@ -213,7 +213,7 @@ class ServerCallbacks : public BLEServerCallbacks {
       gResetDetectorRequested = true;
       Serial.println("[MODE] BLE disconnected -> Reverted to Real AD8232 ADC");
     }
-    Serial.println("[BLE] Disconnected — advertising");
+    Serial.println("[BLE] Disconnected - advertising");
     pServer->getAdvertising()->start();
   }
 };

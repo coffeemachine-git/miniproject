@@ -15,39 +15,39 @@ export const RHYTHM_PRESETS = {
     code: 'N',
     defaultHr: 72,
     severity: 'normal',
-    description: 'Steady heartbeat'
+    description: 'Steady'
   },
   PVC: {
     id: 'PVC',
-    name: 'Extra Beat',
+    name: 'Extra',
     code: 'V',
     defaultHr: 76,
     severity: 'warning',
-    description: 'Occasional early beat'
+    description: 'Extra beat'
   },
   BIGEMINY: {
     id: 'BIGEMINY',
-    name: 'Double Beat',
+    name: 'Double',
     code: 'V',
     defaultHr: 82,
     severity: 'critical',
-    description: 'Alternating extra beats'
+    description: 'Alternating'
   },
   AFIB: {
     id: 'AFIB',
-    name: 'Irregular',
+    name: 'Irreg',
     code: 'AF',
     defaultHr: 108,
     severity: 'critical',
-    description: 'Uneven rhythm'
+    description: 'Uneven'
   },
   VTACH: {
     id: 'VTACH',
-    name: 'Very Fast',
+    name: 'V.Fast',
     code: 'VT',
     defaultHr: 174,
     severity: 'critical',
-    description: 'Rapid beats'
+    description: 'Very fast'
   },
   BRADY: {
     id: 'BRADY',
@@ -55,7 +55,7 @@ export const RHYTHM_PRESETS = {
     code: 'BR',
     defaultHr: 42,
     severity: 'critical',
-    description: 'Slow pulse'
+    description: 'Slow'
   },
   TACHY: {
     id: 'TACHY',
@@ -63,31 +63,31 @@ export const RHYTHM_PRESETS = {
     code: 'TA',
     defaultHr: 138,
     severity: 'warning',
-    description: 'Fast pulse'
+    description: 'Fast'
   },
   APB: {
     id: 'APB',
-    name: 'Early Beat',
+    name: 'Early',
     code: 'A',
     defaultHr: 78,
     severity: 'warning',
-    description: 'Early upper beat'
+    description: 'Early beat'
   },
   LBBB: {
     id: 'LBBB',
-    name: 'Wide Beat',
+    name: 'Wide',
     code: 'L',
     defaultHr: 74,
     severity: 'warning',
-    description: 'Wide heartbeat wave'
+    description: 'Wide beat'
   },
   ST_DEV: {
     id: 'ST_DEV',
-    name: 'ST Shift',
+    name: 'ST',
     code: 'ST',
     defaultHr: 84,
     severity: 'warning',
-    description: 'Raised wave line'
+    description: 'ST shift'
   }
 };
 

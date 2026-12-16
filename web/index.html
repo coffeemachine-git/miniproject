@@ -194,38 +194,38 @@
           </div>
 
           <div class="seg-control">
-            <button id="injModeSynthBtn" class="seg-btn active" type="button">Built-in</button>
-            <button id="injModeCsvBtn" class="seg-btn" type="button">Saved ECG</button>
+            <button id="injModeSynthBtn" class="seg-btn active" type="button">Sim</button>
+            <button id="injModeCsvBtn" class="seg-btn" type="button">Saved</button>
           </div>
 
           <div id="injSynthControls" class="inj-panel">
             <select id="injRhythmSelect" class="inj-select" aria-label="Heartbeat type"></select>
             <div class="inj-fault-row">
               <button id="injMotionBtn" class="btn sm subtle" type="button">Shake</button>
-              <button id="injHumToggle" class="btn sm subtle" type="button">Power Noise</button>
+              <button id="injHumToggle" class="btn sm subtle" type="button">Hum</button>
               <button id="injLeadOffToggle" class="btn sm subtle" type="button">Unplug</button>
             </div>
           </div>
 
           <div id="injCsvControls" class="inj-panel" hidden>
             <select id="injSampleSelect" class="inj-select" aria-label="Saved recordings">
-              <option value="ptbxl_fold10_norm_id57.csv">Normal Heart</option>
-              <option value="ptbxl_fold10_mi_id723.csv">Heart Attack (MI)</option>
-              <option value="ptbxl_fold10_cd_id65.csv">Blocked Signal</option>
-              <option value="ptbxl_fold10_sttc_id167.csv">ST Change</option>
-              <option value="ptbxl_fold10_hyp_id1219.csv">Thick Heart Wall</option>
+              <option value="ptbxl_fold10_norm_id57.csv">Normal</option>
+              <option value="ptbxl_fold10_mi_id723.csv">MI</option>
+              <option value="ptbxl_fold10_cd_id65.csv">Block</option>
+              <option value="ptbxl_fold10_sttc_id167.csv">ST</option>
+              <option value="ptbxl_fold10_hyp_id1219.csv">Thick</option>
             </select>
-            <button id="injLoadSampleBtn" class="btn sm tint full" type="button">Load Recording</button>
+            <button id="injLoadSampleBtn" class="btn sm tint full" type="button">Load</button>
             <label class="inj-file-label">
-              <span>Or pick a CSV file</span>
+              <span>Or pick CSV</span>
               <input id="injCsvFile" type="file" accept=".csv,.txt" />
             </label>
-            <div id="injCsvMeta" class="inj-note">Pick a recording and tap Start Test</div>
+            <div id="injCsvMeta" class="inj-note">Pick a strip and tap Start</div>
           </div>
 
-          <button id="injToggleBtn" class="btn primary full" type="button" disabled>Start Test</button>
+          <button id="injToggleBtn" class="btn primary full" type="button" disabled>Start</button>
           <div id="injStatusNote" class="inj-note">
-            Sends a test heartbeat to the board to verify detection.
+            Sends a test heartbeat to the board.
           </div>
         </div>
 
