@@ -11,22 +11,22 @@ export const BLE_UUIDS = {
   charCmd:  '6e400005-b5a3-f393-e0a9-e50e24dcca9e'
 };
 
-export const SQA_LABELS = ['Clean', 'Noisy', 'Lead Off'];
-export const TRIAGE_LABELS = ['Normal', 'Normal', 'Anomaly', 'Critical'];
+export const SQA_LABELS = ['Good', 'Noisy', 'No Contact'];
+export const TRIAGE_LABELS = ['Normal', 'Normal', 'Unusual', 'Urgent'];
 export const RHYTHM_NAMES = [
-  'Normal Sinus',
-  'PVC',
-  'Bigeminy',
-  'AFib',
-  'VTach',
-  'Bradycardia',
-  'Tachycardia',
-  'APB',
-  'Bundle Block',
-  'ST Deviation',
-  'Artifact'
+  'Normal',
+  'Extra Beat',
+  'Double Beat',
+  'Irregular',
+  'Very Fast',
+  'Slow',
+  'Fast',
+  'Early Beat',
+  'Wide Beat',
+  'ST Shift',
+  'Noise'
 ];
-export const RHYTHM_SHORT = ['NSR', 'PVC', 'BIG', 'AFib', 'VTach', 'Brady', 'Tachy', 'APB', 'LBBB', 'ST', 'Noise'];
+export const RHYTHM_SHORT = ['Normal', 'Extra', 'Double', 'Irreg', 'V.Fast', 'Slow', 'Fast', 'Early', 'Wide', 'ST', 'Noise'];
 
 /**
  * Decode any binary BLE GATT notification DataView into a structured JS object.

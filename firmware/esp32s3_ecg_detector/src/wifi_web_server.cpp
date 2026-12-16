@@ -23,7 +23,7 @@
 namespace {
 
 static constexpr const char* TAG            = "CardioPatchWifi";
-static constexpr const char* WIFI_AP_SSID   = "CardioPatch-S3";
+static constexpr const char* WIFI_AP_SSID   = "miniprojekt";
 static constexpr const char* WIFI_AP_PASS   = "cardiopatch";
 static constexpr uint8_t     WIFI_AP_CHAN   = 1;
 static constexpr uint8_t     WIFI_AP_MAXCON = 4;
@@ -36,6 +36,8 @@ struct WifiServerState {
   DisconnectCallback onDisconnect  = nullptr;
   int                wsClients[MAX_WS_CLIENTS] = { -1, -1, -1, -1 };
   int                inFlight      = 0;
+  float              tempC         = 0.0f;
+  uint8_t            thermalLevel  = 0;
   portMUX_TYPE       mux           = portMUX_INITIALIZER_UNLOCKED;
 };
 
@@ -176,15 +178,18 @@ static esp_err_t wsHandler(httpd_req_t* req) {
 }
 
 static esp_err_t apiInfoHandler(httpd_req_t* req) {
-  char json[256];
+  char json[320];
   int len = snprintf(
     json,
     sizeof(json),
-    "{\"device\":\"CardioPatch-S3\",\"transport\":\"wifi\",\"model\":\"esp-dl-v3-int8\","
-    "\"ssid\":\"%s\",\"ip\":\"192.168.4.1\",\"clients\":%d,\"freeHeap\":%u}",
+    "{\"device\":\"miniprojekt\",\"transport\":\"wifi\",\"model\":\"esp-dl-v3-int8\","
+    "\"ssid\":\"%s\",\"ip\":\"192.168.4.1\",\"clients\":%d,\"freeHeap\":%u,"
+    "\"tempC\":%.1f,\"thermalLevel\":%u}",
     WIFI_AP_SSID,
     activeClientCount(),
-    static_cast<unsigned>(esp_get_free_heap_size())
+    static_cast<unsigned>(esp_get_free_heap_size()),
+    gState.tempC,
+    static_cast<unsigned>(gState.thermalLevel)
   );
   (void)len;
   httpd_resp_set_type(req, "application/json");
@@ -379,6 +384,23 @@ bool WifiWebServer::isConnected() const {
 
 int WifiWebServer::clientCount() const {
   return activeClientCount();
+}
+
+void WifiWebServer::setThermalState(float tempC, uint8_t throttleLevel) {
+  gState.tempC = tempC;
+  if (throttleLevel != gState.thermalLevel) {
+    gState.thermalLevel = throttleLevel;
+    if (throttleLevel == 0) {
+      esp_wifi_set_max_tx_power(78); // 19.5 dBm (normal)
+      esp_wifi_set_ps(WIFI_PS_NONE);
+    } else if (throttleLevel == 1) {
+      esp_wifi_set_max_tx_power(34); // 8.5 dBm (high-temp throttle)
+      esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    } else {
+      esp_wifi_set_max_tx_power(8);  // 2.0 dBm (emergency thermal cutoff)
+      esp_wifi_set_ps(WIFI_PS_MIN_MODEM);
+    }
+  }
 }
 
 void WifiWebServer::notifyEcgBurst(uint32_t startSampleIdx, const int16_t* samplesUv, uint8_t count) {

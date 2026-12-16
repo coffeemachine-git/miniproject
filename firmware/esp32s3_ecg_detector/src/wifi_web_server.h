@@ -9,6 +9,8 @@ public:
   bool isConnected() const;
   int clientCount() const;
   const char* getIpStr() const { return "192.168.4.1"; }
+  const char* getSsid() const { return "miniprojekt"; }
+  void setThermalState(float tempC, uint8_t throttleLevel);
 
   void notifyEcgBurst(uint32_t startSampleIdx, const int16_t* samplesUv, uint8_t count);
   void notifyTelemetry(
@@ -34,6 +36,8 @@ public:
   bool isConnected() const { return false; }
   int clientCount() const { return 0; }
   const char* getIpStr() const { return "0.0.0.0"; }
+  const char* getSsid() const { return "miniprojekt"; }
+  void setThermalState(float, uint8_t) {}
 
   void notifyEcgBurst(uint32_t, const int16_t*, uint8_t) {}
   void notifyTelemetry(

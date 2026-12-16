@@ -11,83 +11,83 @@ export const SAMPLE_RATE = 250; // Hz (ESP32-S3 12-bit SAR ADC DMA stream)
 export const RHYTHM_PRESETS = {
   NSR: {
     id: 'NSR',
-    name: 'Normal Sinus',
+    name: 'Normal',
     code: 'N',
     defaultHr: 72,
     severity: 'normal',
-    description: 'Regular sinus rhythm'
+    description: 'Steady heartbeat'
   },
   PVC: {
     id: 'PVC',
-    name: 'PVC',
+    name: 'Extra Beat',
     code: 'V',
     defaultHr: 76,
     severity: 'warning',
-    description: 'Ventricular ectopy'
+    description: 'Occasional early beat'
   },
   BIGEMINY: {
     id: 'BIGEMINY',
-    name: 'Bigeminy',
+    name: 'Double Beat',
     code: 'V',
     defaultHr: 82,
     severity: 'critical',
-    description: 'Alternating N-V beats'
+    description: 'Alternating extra beats'
   },
   AFIB: {
     id: 'AFIB',
-    name: 'AFib',
+    name: 'Irregular',
     code: 'AF',
     defaultHr: 108,
     severity: 'critical',
-    description: 'Irregular R-R, no P-wave'
+    description: 'Uneven rhythm'
   },
   VTACH: {
     id: 'VTACH',
-    name: 'VTach',
+    name: 'Very Fast',
     code: 'VT',
     defaultHr: 174,
     severity: 'critical',
-    description: 'Rapid wide-complex rhythm'
+    description: 'Rapid beats'
   },
   BRADY: {
     id: 'BRADY',
-    name: 'Bradycardia',
+    name: 'Slow',
     code: 'BR',
     defaultHr: 42,
     severity: 'critical',
-    description: 'Slow sinus rate (<50 BPM)'
+    description: 'Slow pulse'
   },
   TACHY: {
     id: 'TACHY',
-    name: 'Tachycardia',
+    name: 'Fast',
     code: 'TA',
     defaultHr: 138,
     severity: 'warning',
-    description: 'Elevated sinus rate'
+    description: 'Fast pulse'
   },
   APB: {
     id: 'APB',
-    name: 'APB',
+    name: 'Early Beat',
     code: 'A',
     defaultHr: 78,
     severity: 'warning',
-    description: 'Premature atrial beat'
+    description: 'Early upper beat'
   },
   LBBB: {
     id: 'LBBB',
-    name: 'LBBB',
+    name: 'Wide Beat',
     code: 'L',
     defaultHr: 74,
     severity: 'warning',
-    description: 'Broad notched QRS'
+    description: 'Wide heartbeat wave'
   },
   ST_DEV: {
     id: 'ST_DEV',
-    name: 'ST Deviation',
+    name: 'ST Shift',
     code: 'ST',
     defaultHr: 84,
     severity: 'warning',
-    description: 'Elevated ST segment'
+    description: 'Raised wave line'
   }
 };
 

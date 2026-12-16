@@ -62,7 +62,14 @@ void EcgDspPipeline::init() {
   spki_ = 0.08f;
   npki_ = 0.005f;
   inPeak_ = false;
+  peakVal_ = 0.0f;
+  peakIdx_ = 0;
   lastRPeakIdx_ = -1000;
+  sqaFiltEnergy_ = 0.05f;
+  sqaHfEnergy_ = 0.0f;
+  sqaLfEnergy_ = 0.0f;
+  sqaSatCount_ = 0.0f;
+  leadOffSamples_ = 0;
   sqaStatus_ = SQA_CLEAN;
   sqaScore_ = 98;
 }

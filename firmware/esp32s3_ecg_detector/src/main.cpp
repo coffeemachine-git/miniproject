@@ -11,6 +11,9 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
+#ifdef USE_WIFI_WEB_SERVER
+#include <driver/temperature_sensor.h>
+#endif
 
 #include "detector/ecg_config.h"
 #include "detector/dsp_pipeline.h"
@@ -35,9 +38,19 @@ static WifiWebServer         gWifi;
 
 static QueueHandle_t gSegmentQueue = nullptr;
 static volatile PowerMode gPowerMode = POWER_LIVE_STREAM;
-static volatile float     gLastMae   = 0.01f;
-static volatile uint16_t  gLastLatUs = 9000;
-static volatile uint16_t  gLastRpaUv = 1000;
+static volatile float     gLastMae       = 0.01f;
+static volatile uint16_t  gLastLatUs     = 9000;
+static volatile uint16_t  gLastRpaUv     = 1000;
+static volatile float     gChipTempC     = 0.0f;
+static volatile uint8_t   gThermalLevel  = 0; // 0=normal, 1=throttle (>=80C), 2=cutoff (>=90C)
+
+#ifdef USE_WIFI_WEB_SERVER
+static temperature_sensor_handle_t gTempSensor = nullptr;
+static constexpr float TEMP_THROTTLE_ON_C  = 80.0f;
+static constexpr float TEMP_THROTTLE_OFF_C = 74.0f;
+static constexpr float TEMP_CUTOFF_ON_C    = 90.0f;
+static constexpr float TEMP_CUTOFF_OFF_C   = 80.0f;
+#endif
 
 enum InputSource : uint8_t {
   INPUT_HW_ADC     = 0,
@@ -47,7 +60,7 @@ enum InputSource : uint8_t {
 static volatile InputSource gInputSource       = INPUT_HW_ADC;
 static volatile bool        gResetDspRequested = false;
 
-static constexpr size_t BLE_INJ_BUF_SIZE = 512;
+static constexpr size_t BLE_INJ_BUF_SIZE = 1024;
 static constexpr size_t BLE_INJ_BUF_MASK = BLE_INJ_BUF_SIZE - 1;
 static portMUX_TYPE     gBleInjMux       = portMUX_INITIALIZER_UNLOCKED;
 static uint16_t         gBleInjAdc[BLE_INJ_BUF_SIZE];
@@ -76,8 +89,8 @@ static void bleInjPushBatch(const uint8_t* payload, uint8_t count, bool leadOff)
     gBleInjLo[gBleInjHead & BLE_INJ_BUF_MASK]  = leadOff ? 1 : 0;
     gBleInjHead++;
   }
-  if ((gBleInjHead - gBleInjTail) > 400) {
-    gBleInjTail = gBleInjHead - 400;
+  if ((gBleInjHead - gBleInjTail) > 750) {
+    gBleInjTail = gBleInjHead - 750;
   }
   portEXIT_CRITICAL(&gBleInjMux);
 }
@@ -179,6 +192,7 @@ static void dspAcquisitionTask(void* /*pv*/) {
     if (gResetDspRequested) {
       gResetDspRequested = false;
       gDsp.init();
+      gTriage.init();
       burstIdx = 0;
     }
 
@@ -216,7 +230,7 @@ static void dspAcquisitionTask(void* /*pv*/) {
     burstUv[burstIdx++] = static_cast<int16_t>(uv);
 
     if (burstIdx >= ECG_BURST_SAMPLES) {
-      if (gPowerMode == POWER_LIVE_STREAM || gTriage.getLastTriage() == TRIAGE_RETAIN) {
+      if (gThermalLevel < 2 && (gPowerMode == POWER_LIVE_STREAM || gTriage.getLastTriage() == TRIAGE_RETAIN)) {
         gBle.notifyEcgBurst(burstStartSample, burstUv, burstIdx);
         gWifi.notifyEcgBurst(burstStartSample, burstUv, burstIdx);
       }
@@ -254,15 +268,14 @@ static void dspAcquisitionTask(void* /*pv*/) {
     if (++logDivider >= ECG_SAMPLE_RATE_HZ) {
       logDivider = 0;
       Serial.printf(
-        "[CardioPatch-S3] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.4f | TRIAGE=%u | RHYTHM=%u | LAT=%.1f ms | BLE=%s | WIFI=%d | HEAP=%u\n",
-        (gInputSource == INPUT_BLE_INJECT) ? "NET_INJ" : "HW_ADC",
+        "[miniprojekt] SRC=%s | HR=%.0f BPM | SQA=%u%% | MAE=%.4f | LAT=%.1f ms | TEMP=%.1fC (T%u) | BLE=%s | WIFI=%d | HEAP=%u\n",
+        (gInputSource == INPUT_BLE_INJECT) ? "TEST_INJ" : "HW_ADC",
         gTriage.getHrBpm(),
-        gTriage.getLastRrMs(),
         gDsp.getSqaScore(),
         gLastMae,
-        static_cast<unsigned>(gTriage.getLastTriage()),
-        static_cast<unsigned>(gTriage.getLastRhythm()),
         static_cast<float>(gLastLatUs) / 1000.0f,
+        gChipTempC,
+        static_cast<unsigned>(gThermalLevel),
         gBle.isConnected() ? "Connected" : "Advertising",
         gWifi.clientCount(),
         static_cast<unsigned>(esp_get_free_heap_size())
@@ -287,7 +300,9 @@ static void tinyMlInferenceTask(void* /*pv*/) {
       float mae = gLastMae;
       uint16_t latUs = 0;
 
-      if (seg.sqaStatus == SQA_CLEAN && !seg.segmentCorrupted) {
+      bool runInference = (seg.sqaStatus == SQA_CLEAN && !seg.segmentCorrupted) &&
+                          (gThermalLevel == 0 || (gThermalLevel == 1 && (seg.beatId % 2 == 0)));
+      if (runInference) {
         int64_t t0 = esp_timer_get_time();
         mae = gAutoencoder.infer(seg.seg300, recon300);
         int64_t dt = esp_timer_get_time() - t0;
@@ -332,18 +347,54 @@ void setup() {
   gWifi.init(handleBleCommand, handleClientDisconnect);
   gBle.init(handleBleCommand, handleClientDisconnect);
 
+#ifdef USE_WIFI_WEB_SERVER
+  temperature_sensor_config_t tempCfg = TEMPERATURE_SENSOR_CONFIG_DEFAULT(20, 100);
+  if (temperature_sensor_install(&tempCfg, &gTempSensor) == ESP_OK) {
+    temperature_sensor_enable(gTempSensor);
+    float tInit = 0.0f;
+    if (temperature_sensor_get_celsius(gTempSensor, &tInit) == ESP_OK) {
+      gChipTempC = tInit;
+      gWifi.setThermalState(tInit, 0);
+    }
+  }
+#endif
+
   gSegmentQueue = xQueueCreate(4, sizeof(RrSegmentMsg));
 
   // Pin DSP & BLE to Core 0, TinyML INT8 Autoencoder to Core 1 (Synopsis Section 3.1)
   xTaskCreatePinnedToCore(dspAcquisitionTask, "dsp_core0", 8192, nullptr, 5, nullptr, 0);
   xTaskCreatePinnedToCore(tinyMlInferenceTask, "tinyml_core1", 12288, nullptr, 4, nullptr, 1);
 
-  Serial.println("[CardioPatch-S3] Dual-Core ESP32-S3 ECG Detector Ready (BLE 5.0 + INT8 TinyML)");
-  Serial.printf("[CardioPatch-S3] Wi-Fi AP Ready: SSID=CardioPatch-S3 PASS=cardiopatch URL=http://%s | FreeHeap=%u B\n",
-    gWifi.getIpStr(), static_cast<unsigned>(esp_get_free_heap_size()));
+  Serial.println("[miniprojekt] Dual-Core ESP32-S3 Heart Monitor Ready (BLE + Wi-Fi + ESP-DL)");
+  Serial.printf("[miniprojekt] Wi-Fi AP Ready: SSID=%s PASS=cardiopatch URL=http://%s | Temp=%.1fC | FreeHeap=%u B\n",
+    gWifi.getSsid(), gWifi.getIpStr(), gChipTempC, static_cast<unsigned>(esp_get_free_heap_size()));
 }
 
 void loop() {
-  // All real-time work executes inside pinned FreeRTOS tasks on Core 0 and Core 1
-  vTaskDelay(pdMS_TO_TICKS(1000));
+  // Thermal safety monitor (high thresholds: 80C throttle, 90C emergency cutoff)
+#ifdef USE_WIFI_WEB_SERVER
+  if (gTempSensor != nullptr) {
+    float tC = 0.0f;
+    if (temperature_sensor_get_celsius(gTempSensor, &tC) == ESP_OK) {
+      gChipTempC = tC;
+      uint8_t prev = gThermalLevel;
+      uint8_t next = prev;
+      if (prev == 0) {
+        if (tC >= TEMP_CUTOFF_ON_C) next = 2;
+        else if (tC >= TEMP_THROTTLE_ON_C) next = 1;
+      } else if (prev == 1) {
+        if (tC >= TEMP_CUTOFF_ON_C) next = 2;
+        else if (tC <= TEMP_THROTTLE_OFF_C) next = 0;
+      } else {
+        if (tC <= TEMP_CUTOFF_OFF_C) next = (tC >= TEMP_THROTTLE_ON_C) ? 1 : 0;
+      }
+      gThermalLevel = next;
+      gWifi.setThermalState(tC, next);
+      if (next != prev) {
+        Serial.printf("[THERMAL] Chip temp %.1fC -> throttle level %u\n", tC, static_cast<unsigned>(next));
+      }
+    }
+  }
+#endif
+  vTaskDelay(pdMS_TO_TICKS(2000));
 }

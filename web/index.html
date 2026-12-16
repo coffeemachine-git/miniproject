@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#FFFFFF" />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <title>CardioPatch</title>
+  <title>Heart Monitor</title>
   <link rel="stylesheet" href="/css/mobile.css" />
 </head>
 <body>
@@ -13,7 +13,7 @@
     <header class="top-bar">
       <div class="brand">
         <span id="connDot" class="brand-dot"></span>
-        <span class="brand-title">CardioPatch</span>
+        <span class="brand-title">Heart Monitor</span>
         <span id="connLabel" class="brand-sub">Connecting…</span>
       </div>
       <div class="top-right">
@@ -31,16 +31,16 @@
 
     <div id="criticalBanner" class="alert-banner critical">
       <div class="alert-text">
-        <strong id="criticalTitle">Critical</strong>
+        <strong id="criticalTitle">Alert</strong>
         <span id="criticalSub"></span>
       </div>
-      <button id="ackCriticalBtn" class="btn sm danger">Dismiss</button>
+      <button id="ackCriticalBtn" class="btn sm danger">OK</button>
     </div>
 
     <div id="adhesionBanner" class="alert-banner warning">
       <div class="alert-text">
-        <strong>Check Patch</strong>
-        <span id="adhesionSub">Poor electrode contact</span>
+        <strong>Check Sensor</strong>
+        <span id="adhesionSub">Sensor loose</span>
       </div>
     </div>
 
@@ -49,8 +49,8 @@
       <section id="tab-monitor" class="tab-panel active">
         <div class="card scope-card">
           <div class="card-header">
-            <span class="card-title">ECG</span>
-            <span id="rhythmPill" class="pill green">NSR</span>
+            <span class="card-title">Heart Wave</span>
+            <span id="rhythmPill" class="pill green">Normal</span>
           </div>
           <div class="scope-wrap">
             <canvas id="ecgCanvas" class="ecg-canvas"></canvas>
@@ -80,14 +80,14 @@
                 <svg class="vital-ico violet" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                   <path d="M2 10h3l2-5 3 10 2.5-7 2 2H18" />
                 </svg>
-                HRV
+                Beat Var
               </span>
             </div>
             <div class="vital-row">
               <span id="hrvVal" class="vital-value">32</span>
               <span class="vital-unit">ms</span>
             </div>
-            <div class="vital-sub">RMSSD</div>
+            <div class="vital-sub">Stability</div>
           </div>
 
           <div class="vital-card">
@@ -96,14 +96,14 @@
                 <svg class="vital-ico blue" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                   <path d="M4 10h12M13 6l4 4-4 4" />
                 </svg>
-                R-R
+                Beat Gap
               </span>
             </div>
             <div class="vital-row">
               <span id="rrMsVal" class="vital-value">833</span>
               <span class="vital-unit">ms</span>
             </div>
-            <div class="vital-sub">Interval</div>
+            <div class="vital-sub">Between beats</div>
           </div>
 
           <div class="vital-card">
@@ -119,13 +119,13 @@
               <span id="sqaVal" class="vital-value">98</span>
               <span class="vital-unit">%</span>
             </div>
-            <div id="sqaSub" class="vital-sub">Clean</div>
+            <div id="sqaSub" class="vital-sub">Good</div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Autoencoder</span>
+            <span class="card-title">AI Check</span>
             <span id="aeStatePill" class="pill green">Normal</span>
           </div>
           <div class="scope-wrap soft">
@@ -133,11 +133,11 @@
           </div>
           <div class="mae-bar-track">
             <div id="maeBarFill" class="mae-bar-fill"></div>
-            <div id="maeThreshMark" class="mae-thresh-marker" title="Threshold"></div>
+            <div id="maeThreshMark" class="mae-thresh-marker" title="Limit"></div>
           </div>
           <div class="ae-metrics">
-            <span>MAE <strong id="maeVal">0.018</strong></span>
-            <span>&theta; <strong id="thetaVal">0.052</strong></span>
+            <span>Error <strong id="maeVal">0.018</strong></span>
+            <span>Limit <strong id="thetaVal">0.052</strong></span>
           </div>
         </div>
       </section>
@@ -146,104 +146,104 @@
       <section id="tab-triage" class="tab-panel">
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Detections</span>
+            <span class="card-title">Summary</span>
           </div>
           <div class="triage-grid">
             <div class="triage-box retain">
               <div id="cntRetain" class="num">0</div>
-              <div class="lbl">Critical</div>
+              <div class="lbl">Urgent</div>
             </div>
             <div class="triage-box defer">
               <div id="cntDefer" class="num">0</div>
-              <div class="lbl">Anomaly</div>
+              <div class="lbl">Unusual</div>
             </div>
           </div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Detected Events</span>
+            <span class="card-title">History</span>
             <button id="clearEventsBtn" class="text-btn">Clear</button>
           </div>
           <div id="eventList" class="event-list">
-            <div class="empty-state">No alerts</div>
+            <div class="empty-state">No alerts yet</div>
           </div>
         </div>
       </section>
 
-      <!-- DEVICE -->
+      <!-- SETTINGS -->
       <section id="tab-report" class="tab-panel">
         <div class="card">
           <div class="card-header">
-            <span class="card-title">Connection</span>
+            <span class="card-title">Connect</span>
           </div>
           <div class="connect-grid">
             <button id="btnConnectWifi" class="btn primary">Wi-Fi</button>
-            <button id="btnConnectBle" class="btn tint">Pair BLE</button>
-            <button id="btnConnectSim" class="btn subtle">Simulator</button>
+            <button id="btnConnectBle" class="btn tint">Bluetooth</button>
+            <button id="btnConnectSim" class="btn subtle">Demo</button>
           </div>
           <div id="wifiHostRow" class="wifi-host-row">
-            <input id="wifiHostInput" class="inj-select" value="192.168.4.1" placeholder="192.168.4.1" aria-label="ESP32 Wi-Fi IP or host" />
+            <input id="wifiHostInput" class="inj-select" value="192.168.4.1" placeholder="192.168.4.1" aria-label="Board IP" />
           </div>
         </div>
 
         <div class="card inj-card">
           <div class="card-header">
-            <span class="card-title">Phone → ESP32 Test Data (Wi-Fi / BLE)</span>
-            <span id="injStatePill" class="pill neutral">Connect ESP32</span>
+            <span class="card-title">Test Signal</span>
+            <span id="injStatePill" class="pill neutral">Offline</span>
           </div>
 
           <div class="seg-control">
-            <button id="injModeSynthBtn" class="seg-btn active" type="button">Synthesizer</button>
-            <button id="injModeCsvBtn" class="seg-btn" type="button">CSV File</button>
+            <button id="injModeSynthBtn" class="seg-btn active" type="button">Built-in</button>
+            <button id="injModeCsvBtn" class="seg-btn" type="button">Saved ECG</button>
           </div>
 
           <div id="injSynthControls" class="inj-panel">
-            <select id="injRhythmSelect" class="inj-select" aria-label="Test rhythm preset"></select>
+            <select id="injRhythmSelect" class="inj-select" aria-label="Heartbeat type"></select>
             <div class="inj-fault-row">
-              <button id="injMotionBtn" class="btn sm subtle" type="button">Motion Burst (3.5s)</button>
-              <button id="injHumToggle" class="btn sm subtle" type="button">50 Hz Hum</button>
-              <button id="injLeadOffToggle" class="btn sm subtle" type="button">Lead-Off</button>
+              <button id="injMotionBtn" class="btn sm subtle" type="button">Shake</button>
+              <button id="injHumToggle" class="btn sm subtle" type="button">Power Noise</button>
+              <button id="injLeadOffToggle" class="btn sm subtle" type="button">Unplug</button>
             </div>
           </div>
 
           <div id="injCsvControls" class="inj-panel" hidden>
-            <select id="injSampleSelect" class="inj-select" aria-label="Built-in PTB-XL clinical strips">
-              <option value="ptbxl_fold10_norm_id57.csv">PTB-XL Fold 10 — Normal Sinus (ID 57)</option>
-              <option value="ptbxl_fold10_mi_id723.csv">PTB-XL Fold 10 — Myocardial Infarction (ID 723)</option>
-              <option value="ptbxl_fold10_cd_id65.csv">PTB-XL Fold 10 — Conduction Disturbance (ID 65)</option>
-              <option value="ptbxl_fold10_sttc_id167.csv">PTB-XL Fold 10 — ST/T Change (ID 167)</option>
-              <option value="ptbxl_fold10_hyp_id1219.csv">PTB-XL Fold 10 — Hypertrophy (ID 1219)</option>
+            <select id="injSampleSelect" class="inj-select" aria-label="Saved recordings">
+              <option value="ptbxl_fold10_norm_id57.csv">Normal Heart</option>
+              <option value="ptbxl_fold10_mi_id723.csv">Heart Attack (MI)</option>
+              <option value="ptbxl_fold10_cd_id65.csv">Blocked Signal</option>
+              <option value="ptbxl_fold10_sttc_id167.csv">ST Change</option>
+              <option value="ptbxl_fold10_hyp_id1219.csv">Thick Heart Wall</option>
             </select>
-            <button id="injLoadSampleBtn" class="btn sm tint full" type="button">Load Clinical Strip</button>
+            <button id="injLoadSampleBtn" class="btn sm tint full" type="button">Load Recording</button>
             <label class="inj-file-label">
-              <span>Or choose custom 250 Hz CSV (.csv / .txt)</span>
+              <span>Or pick a CSV file</span>
               <input id="injCsvFile" type="file" accept=".csv,.txt" />
             </label>
-            <div id="injCsvMeta" class="inj-note">No CSV loaded (supports 12-bit ADC 0–4095 or mV values)</div>
+            <div id="injCsvMeta" class="inj-note">Pick a recording and tap Start Test</div>
           </div>
 
-          <button id="injToggleBtn" class="btn primary full" type="button" disabled>Start Streaming → ESP32</button>
+          <button id="injToggleBtn" class="btn primary full" type="button" disabled>Start Test</button>
           <div id="injStatusNote" class="inj-note">
-            Streams 250 Hz ECG samples over Wi-Fi or BLE to test on-device detection directly on the ESP32-S3.
+            Sends a test heartbeat to the board to verify detection.
           </div>
         </div>
 
         <div class="card">
           <div class="setting-row">
             <div class="setting-head">
-              <span>Stream</span>
+              <span>Mode</span>
               <strong id="modeHint">Live</strong>
             </div>
             <div class="seg-control">
-              <button id="modeEventBtn" class="seg-btn">Low Power</button>
+              <button id="modeEventBtn" class="seg-btn">Save Power</button>
               <button id="modeLiveBtn" class="seg-btn active">Live</button>
             </div>
           </div>
 
           <div class="setting-row">
             <div class="setting-head">
-              <span>Sensitivity (&theta;)</span>
+              <span>Alert Limit</span>
               <strong id="thetaSliderVal">0.0517</strong>
             </div>
             <input id="thetaSlider" type="range" min="0.005" max="0.140" step="0.0005" value="0.0517" />
@@ -251,15 +251,15 @@
         </div>
 
         <div class="card action-card">
-          <button id="exportPdfBtn" class="btn tint full">Export PDF</button>
-          <button id="resetSessionBtn" class="text-btn danger full">Reset Session</button>
+          <button id="exportPdfBtn" class="btn tint full">Save Report</button>
+          <button id="resetSessionBtn" class="text-btn danger full">Reset</button>
         </div>
 
         <div class="privacy-foot">
           <svg class="ico-sm" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 7V5a3 3 0 0 1 6 0v2h1a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z" />
           </svg>
-          <span>On-device processing</span>
+          <span>Runs on device</span>
         </div>
       </section>
     </main>
@@ -286,7 +286,7 @@
           <line x1="4" y1="17" x2="20" y2="17" />
           <circle cx="15" cy="17" r="2.2" fill="#FFFFFF" />
         </svg>
-        <span>Device</span>
+        <span>Settings</span>
       </button>
     </nav>
   </div>

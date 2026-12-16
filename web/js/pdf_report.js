@@ -52,8 +52,8 @@ export function exportClinicalPdfReport(sessionData) {
   th, td { border-bottom: 1px solid #E5E5EA; padding: 8px 10px; text-align: left; }
   th { color: #6E6E73; font-weight: 600; font-size: 11px; }
   .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 600; }
-  .tag-critical { background: rgba(255,59,48,0.12); color: #D70015; }
-  .tag-anomaly { background: rgba(255,149,0,0.14); color: #C93400; }
+  .tag-urgent { background: rgba(255,59,48,0.12); color: #D70015; }
+  .tag-unusual { background: rgba(255,149,0,0.14); color: #C93400; }
   .footer { margin-top: 24px; font-size: 11px; color: #8E8E93; border-top: 1px solid #E5E5EA; padding-top: 10px; display: flex; justify-content: space-between; }
   .print-btn { background: #007AFF; color: #FFFFFF; border: none; padding: 8px 16px; border-radius: 999px; font-weight: 600; font-size: 13px; cursor: pointer; margin-bottom: 16px; }
   @media print { .print-btn { display: none; } body { margin: 12px; } }
@@ -81,9 +81,9 @@ export function exportClinicalPdfReport(sessionData) {
       <div class="s">Clean ${sqaCleanPct}%</div>
     </div>
     <div class="card">
-      <div class="k">Detections</div>
-      <div class="v">${telemetry.retainedCount} Critical</div>
-      <div class="s">${telemetry.deferredCount} Anomalies</div>
+      <div class="k">Alerts</div>
+      <div class="v">${telemetry.retainedCount} Urgent</div>
+      <div class="s">${telemetry.deferredCount} Unusual</div>
     </div>
   </div>
 

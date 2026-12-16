@@ -101,7 +101,7 @@ function handleTelemetry(tel) {
   ecgChart.alertLevel = tel.triageState;
 
   const sqaPill = $('sqaPill');
-  sqaPill.textContent = tel.sqaStatus === 2 ? 'Lead Off' : `${tel.sqaScore}%`;
+  sqaPill.textContent = tel.sqaStatus === 2 ? 'No Contact' : `${tel.sqaScore}%`;
   sqaPill.className = 'pill ' + (tel.sqaStatus === 0 ? 'green' : (tel.sqaStatus === 1 ? 'amber' : 'red'));
   $('batVal').textContent = `${tel.batteryPct}%`;
 
@@ -109,8 +109,8 @@ function handleTelemetry(tel) {
   if (tel.sqaStatus !== 0) {
     adhesion.classList.add('visible');
     $('adhesionSub').textContent = tel.sqaStatus === 2
-      ? 'Electrode disconnected'
-      : 'Motion noise · poor signal';
+      ? 'Sensor loose'
+      : 'Too much movement';
   } else {
     adhesion.classList.remove('visible');
   }
@@ -133,12 +133,12 @@ function handleTelemetry(tel) {
   $('rrMsVal').textContent = tel.lastRrMs;
   $('sqaVal').textContent = tel.sqaScore;
   $('sqaVal').style.color = tel.sqaStatus === 0 ? 'var(--text)' : (tel.sqaStatus === 1 ? 'var(--orange-text)' : 'var(--red)');
-  $('sqaSub').textContent = tel.sqaStatus === 0 ? 'Clean' : (tel.sqaStatus === 2 ? 'Lead off' : 'Noisy');
+  $('sqaSub').textContent = tel.sqaStatus === 0 ? 'Good' : (tel.sqaStatus === 2 ? 'No Contact' : 'Noisy');
 
   // Stream mode sync
   $('modeLiveBtn').classList.toggle('active', tel.powerMode === 1);
   $('modeEventBtn').classList.toggle('active', tel.powerMode === 0);
-  $('modeHint').textContent = tel.powerMode === 1 ? 'Live' : 'Low Power';
+  $('modeHint').textContent = tel.powerMode === 1 ? 'Live' : 'Save Power';
 
   // Autoencoder MAE gauge
   $('maeVal').textContent = tel.mae.toFixed(4);
@@ -241,7 +241,7 @@ const injState = {
 function initInjectorPresets() {
   const sel = $('injRhythmSelect');
   sel.innerHTML = Object.values(RHYTHM_PRESETS)
-    .map((p) => `<option value="${p.id}">${p.name} (${p.defaultHr} BPM) — ${p.description}</option>`)
+    .map((p) => `<option value="${p.id}">${p.name} (${p.defaultHr} BPM)</option>`)
     .join('');
   sel.value = 'NSR';
 }
@@ -305,19 +305,19 @@ function updateInjectorUi() {
 
   toggleBtn.disabled = !isHw;
   if (!isHw) {
-    pill.textContent = 'Connect ESP32';
+    pill.textContent = 'Offline';
     pill.className = 'pill neutral';
-    toggleBtn.textContent = 'Start Streaming → ESP32';
+    toggleBtn.textContent = 'Start Test';
     toggleBtn.className = 'btn primary full';
   } else if (injState.active) {
-    pill.textContent = 'Streaming';
+    pill.textContent = 'Testing';
     pill.className = 'pill green';
-    toggleBtn.textContent = 'Stop Streaming (Return to ADC)';
+    toggleBtn.textContent = 'Stop Test';
     toggleBtn.className = 'btn danger full';
   } else {
-    pill.textContent = 'Hardware ADC';
+    pill.textContent = 'Live Sensor';
     pill.className = 'pill amber';
-    toggleBtn.textContent = 'Start Streaming → ESP32';
+    toggleBtn.textContent = 'Start Test';
     toggleBtn.className = 'btn primary full';
   }
 }
@@ -348,27 +348,36 @@ function pushInjectSamples(count) {
   }
 }
 
+async function loadSelectedBuiltInSample() {
+  const fileName = $('injSampleSelect').value;
+  const res = await fetch(`./samples/${fileName}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const text = await res.text();
+  const parsed = parseEcgCsv(text);
+  injState.csvSamples = parsed.samples;
+  injState.csvIdx = 0;
+  $('injCsvMeta').textContent = `Loaded (${parsed.durationSec}s recording, loops).`;
+}
+
 function injTick() {
   if (!injState.active || !isHardwareTransport()) return;
   const now = performance.now();
-  const elapsedMs = Math.min(250, Math.max(0, now - injState.lastTickMs));
+  const elapsedMs = Math.min(200, Math.max(0, now - injState.lastTickMs));
   injState.lastTickMs = now;
   injState.sampleAcc += (elapsedMs * 250) / 1000;
 
-  while (injState.sampleAcc >= 25) {
-    injState.sampleAcc -= 25;
-    pushInjectSamples(25);
+  const step = transport.mode === 'wifi' ? 10 : 25;
+  while (injState.sampleAcc >= step) {
+    injState.sampleAcc -= step;
+    pushInjectSamples(step);
   }
-  $('injStatusNote').textContent = transport.mode === 'wifi'
-    ? `Streaming 250 Hz over Wi-Fi -> ESP32 (${injState.packetsSent} bursts sent).`
-    : `Streaming 250 Hz over BLE -> ESP32 (${injState.packetsSent} bursts sent, chunk ${transport.bleInjectChunkSize} samples).`;
+  $('injStatusNote').textContent = `Sending test heartbeat (${injState.packetsSent} packets).`;
 }
 
 async function startInjection() {
   if (!isHardwareTransport()) return;
   if (injState.sourceMode === 'csv' && (!injState.csvSamples || injState.csvSamples.length === 0)) {
-    alert('Please choose a 250 Hz CSV file first.');
-    return;
+    await loadSelectedBuiltInSample();
   }
 
   phoneSynth.setRhythm($('injRhythmSelect').value, true);
@@ -381,12 +390,13 @@ async function startInjection() {
   injState.active = true;
 
   await transport.sendCommand(encodeInputSourceCmd(true));
-  // 200 ms pre-fill cushion (2 x 25 samples) so ESP32 ring buffer avoids initial underrun
+  // 300 ms pre-fill cushion (3 x 25 samples) so board ring buffer never underruns
+  pushInjectSamples(25);
   pushInjectSamples(25);
   pushInjectSamples(25);
 
   clearInterval(injState.timerId);
-  injState.timerId = setInterval(injTick, 100);
+  injState.timerId = setInterval(injTick, 40);
   updateInjectorUi();
 }
 
@@ -397,8 +407,7 @@ function stopInjection(sendRevertCmd = true) {
   if (sendRevertCmd && isHardwareTransport()) {
     transport.sendCommand(encodeInputSourceCmd(false)).catch(() => {});
   }
-  $('injStatusNote').textContent =
-    'Streams 250 Hz ECG samples over Wi-Fi or BLE to test on-device detection directly on the ESP32-S3.';
+  $('injStatusNote').textContent = 'Sends a test heartbeat to the board to verify detection.';
   updateInjectorUi();
 }
 
@@ -439,29 +448,7 @@ $('btnConnectWifi').addEventListener('click', () => {
 
 $('btnConnectSim').addEventListener('click', () => {
   if (injState.active) stopInjection(false);
-  async function autoConnect() {
-  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const tid = ctrl ? setTimeout(() => ctrl.abort(), 1500) : null;
-  try {
-    const res = await fetch('/api/info', ctrl ? { signal: ctrl.signal } : undefined);
-    if (res.ok) {
-      const info = await res.json();
-      if (info && info.transport === 'wifi') {
-        const host = location.host || info.ip || '192.168.4.1';
-        $('wifiHostInput').value = host;
-        transport.connectWifi(host);
-        return;
-      }
-    }
-  } catch {
-    // Fall back to simulator WebSocket when hosted by Node.js test bench
-  } finally {
-    if (tid) clearTimeout(tid);
-  }
   transport.connectSimulator();
-}
-
-autoConnect();
 });
 
 $('btnConnectBle').addEventListener('click', async () => {
@@ -504,19 +491,11 @@ $('injLeadOffToggle').addEventListener('click', () => {
 });
 
 $('injLoadSampleBtn').addEventListener('click', async () => {
-  const fileName = $('injSampleSelect').value;
   try {
-    const res = await fetch(`./samples/${fileName}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const text = await res.text();
-    const parsed = parseEcgCsv(text);
-    injState.csvSamples = parsed.samples;
-    injState.csvIdx = 0;
-    $('injCsvMeta').textContent =
-      `Loaded ${fileName}: ${parsed.samples.length} samples (${parsed.durationSec}s @ 250 Hz, detected ${parsed.unitLabel}). Loops continuously.`;
+    await loadSelectedBuiltInSample();
   } catch (err) {
     injState.csvSamples = null;
-    $('injCsvMeta').textContent = `Failed to load ${fileName}: ${err.message || err}`;
+    $('injCsvMeta').textContent = `Could not load recording: ${err.message || err}`;
   }
 });
 
@@ -608,6 +587,10 @@ async function autoConnect() {
       if (info && info.transport === 'wifi') {
         const host = location.host || info.ip || '192.168.4.1';
         $('wifiHostInput').value = host;
+        // Hide PC Demo button when hosted directly on the board
+        $('btnConnectSim').hidden = true;
+        const grid = document.querySelector('.connect-grid');
+        if (grid) grid.style.gridTemplateColumns = '1fr 1fr';
         transport.connectWifi(host);
         return;
       }
