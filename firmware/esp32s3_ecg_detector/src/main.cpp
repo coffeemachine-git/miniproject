@@ -299,7 +299,7 @@ static void tinyMlInferenceTask(void* /*pv*/) {
       gTriage.evaluateBeat(seg, mae, gAutoencoder.getTheta(), latUs, recon300, diagEvent);
 
       // Visual LED alert on RETAIN critical arrhythmia
-      digitalWrite(PIN_STATUS_LED, (diagEvent.triageState == TRIAGE_RETAIN) ? HIGH : LOW);
+      digitalWrite(PIN_STATUS_LED, (diagEvent.triageState == TRIAGE_RETAIN) ? STATUS_LED_ON : STATUS_LED_OFF);
 
       // Broadcast Beat Diagnostic + Autoencoder Reconstruction Overlay over BLE & Wi-Fi
       // In EVENT_BURST power mode, only transmit anomalous or periodic beats to save battery
@@ -324,7 +324,7 @@ void setup() {
   pinMode(PIN_AFE_SDN, OUTPUT);
   digitalWrite(PIN_AFE_SDN, HIGH); // Enable AD8232 / MAX30003 AFE
   pinMode(PIN_STATUS_LED, OUTPUT);
-  digitalWrite(PIN_STATUS_LED, LOW);
+  digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
 
   gDsp.init();
   gAutoencoder.init();

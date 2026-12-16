@@ -9,7 +9,15 @@ static constexpr int PIN_LEAD_OFF_PLUS  = 5;   // AD8232 LO+ digital comparator
 static constexpr int PIN_LEAD_OFF_MINUS = 6;   // AD8232 LO- digital comparator
 static constexpr int PIN_AFE_SDN        = 7;   // Active-low AFE shutdown for deep sleep
 static constexpr int PIN_BATTERY_ADC    = 8;   // 1:2 resistive divider from 3.7V Li-Po cell
-static constexpr int PIN_STATUS_LED     = 48;  // On-board status / alarm LED
+#ifdef BOARD_XIAO_ESP32S3
+static constexpr int PIN_STATUS_LED     = 21;  // XIAO ESP32S3 built-in user LED (active LOW)
+static constexpr int STATUS_LED_ON      = 0;
+static constexpr int STATUS_LED_OFF     = 1;
+#else
+static constexpr int PIN_STATUS_LED     = 48;  // DevKitC-1 on-board status / alarm LED
+static constexpr int STATUS_LED_ON      = 1;
+static constexpr int STATUS_LED_OFF     = 0;
+#endif
 
 // ============================================================================
 // Signal Acquisition & TinyML Constants
