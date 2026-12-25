@@ -47,6 +47,7 @@ private:
   uint16_t    hrvRmssdMs_      = 32;
   TriageState lastTriage_      = TRIAGE_NORMAL;
   RhythmClass lastRhythm_      = RHYTHM_NSR;
-  uint16_t    retainedCount_   = 0;
-  uint16_t    deferredCount_   = 0;
+  uint16_t    retainedCount_      = 0;
+  uint16_t    deferredCount_      = 0;
+  int         motionCooldown_     = 0;
 };

@@ -72,7 +72,9 @@ void EcgDspPipeline::init() {
   sqaHfEnergy_ = 0.0f;
   sqaLfEnergy_ = 0.0f;
   sqaSatCount_ = 0.0f;
+  prevFiltMv_ = 0.0f;
   leadOffSamples_ = 0;
+  motionHoldSamples_ = 0;
   sqaStatus_ = SQA_CLEAN;
   sqaScore_ = 98;
 }
@@ -93,9 +95,22 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
   sqaHfEnergy_   = (1.0f - aHf)   * sqaHfEnergy_   + aHf   * hfE;
   sqaLfEnergy_   = (1.0f - aLf)   * sqaLfEnergy_   + aLf   * lfE;
 
-  bool saturated = (adc12bit <= 40 || adc12bit >= 4055 || fabsf(notchedMv) > 2.4f);
-  float aSat = saturated ? (1.0f / 15.0f) : (1.0f / 180.0f);
-  sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (saturated ? 1.0f : 0.0f);
+  float slewMv = fabsf(filtMv - prevFiltMv_);
+  prevFiltMv_ = filtMv;
+
+  bool suddenSpike = (adc12bit <= 40 || adc12bit >= 4055 ||
+                      fabsf(notchedMv) > 2.0f ||
+                      fabsf(filtMv) > 1.95f ||
+                      slewMv > 0.70f);
+  float aSat = suddenSpike ? (1.0f / 15.0f) : (1.0f / 180.0f);
+  sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (suddenSpike ? 1.0f : 0.0f);
+
+  if (suddenSpike) {
+    // Hold motion-noise gate for 2.0s so IIR filters settle before resuming detection
+    motionHoldSamples_ = 500;
+  } else if (motionHoldSamples_ > 0) {
+    motionHoldSamples_--;
+  }
 
   if (hwLeadOff) {
     leadOffSamples_ = (leadOffSamples_ < 250) ? leadOffSamples_ + 2 : 250;
@@ -119,15 +134,22 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
 
   float score = 100.0f;
   if (hfRatio > 0.45f) score -= fminf(72.0f, (hfRatio - 0.45f) * 110.0f);
-  if (lfRatio > 1.35f) score -= fminf(35.0f, (lfRatio - 1.35f) * 28.0f);
-  if (sqaSatCount_ > 0.08f) score -= fminf(75.0f, sqaSatCount_ * 220.0f);
+  if (lfRatio > 1.25f) score -= fminf(40.0f, (lfRatio - 1.25f) * 32.0f);
+  if (sqaSatCount_ > 0.06f) score -= fminf(75.0f, sqaSatCount_ * 240.0f);
   if (sigRms < 0.04f) score -= 75.0f;
-  if (sigRms > 0.85f) score -= fminf(72.0f, (sigRms - 0.85f) * 100.0f);
+  if (sigRms > 0.80f) score -= fminf(72.0f, (sigRms - 0.80f) * 100.0f);
+
+  if (motionHoldSamples_ > 0 && score > 45.0f) {
+    score = 45.0f;
+  }
 
   if (score < 0.0f) score = 0.0f;
   if (score > 100.0f) score = 100.0f;
   sqaScore_ = static_cast<uint8_t>(lroundf(score));
-  sqaStatus_ = (sqaScore_ < 58) ? SQA_NOISY : SQA_CLEAN;
+  sqaStatus_ = (sqaScore_ < 58 || motionHoldSamples_ > 0) ? SQA_NOISY : SQA_CLEAN;
+  if (sqaStatus_ == SQA_NOISY && motionHoldSamples_ < 250) {
+    motionHoldSamples_ = 250; // 1.0s settle tail after any SQA noise drop
+  }
 }
 
 bool EcgDspPipeline::extractSegment(uint32_t startIdx, uint32_t endIdx, float rPeakAmpMv, RrSegmentMsg& outMsg) {
@@ -177,7 +199,10 @@ bool EcgDspPipeline::extractSegment(uint32_t startIdx, uint32_t endIdx, float rP
   }
   float segMeanDiff = segDiffSum / static_cast<float>(rrSamples);
   float instHr = 60000.0f / static_cast<float>(outMsg.rrMs > 1 ? outMsg.rrMs : 1);
-  outMsg.segmentCorrupted = (segMaxAbs > 2.35f) || (segMeanDiff > 0.28f && instHr < 145.0f);
+  outMsg.segmentCorrupted = (motionHoldSamples_ > 0) ||
+                            (segMaxAbs > 1.95f) ||
+                            (span > 2.60f) ||
+                            (segMeanDiff > 0.24f && instHr < 145.0f);
   return true;
 }
 

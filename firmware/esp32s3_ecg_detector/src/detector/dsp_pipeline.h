@@ -65,12 +65,14 @@ private:
   static constexpr int REFRACTORY_SAMPLES = 60; // 240 ms @ 250 Hz
   static constexpr int TWAVE_WINDOW_SAMPLES = 90; // 360 ms T-wave slope check window
 
-  // SQA state
+  // SQA & sudden-motion gate state
   float     sqaFiltEnergy_ = 0.0f;
   float     sqaHfEnergy_   = 0.0f;
   float     sqaLfEnergy_   = 0.0f;
   float     sqaSatCount_   = 0.0f;
-  int       leadOffSamples_ = 0;
+  float     prevFiltMv_    = 0.0f;
+  int       leadOffSamples_    = 0;
+  int       motionHoldSamples_ = 0;
   SqaStatus sqaStatus_ = SQA_CLEAN;
   uint8_t   sqaScore_  = 98;
 };

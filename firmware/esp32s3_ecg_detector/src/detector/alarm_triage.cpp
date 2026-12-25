@@ -14,6 +14,7 @@ void AlarmTriageEngine::init() {
   hrvRmssdMs_ = 32;
   lastTriage_ = TRIAGE_NORMAL;
   lastRhythm_ = RHYTHM_NSR;
+  motionCooldown_ = 0;
   resetCounters();
 }
 
@@ -37,6 +38,40 @@ void AlarmTriageEngine::evaluateBeat(
   const float* recon300,
   BeatDiagEvent& outEvent
 ) {
+  // Fill overlay arrays (150 downsampled points)
+  for (int i = 0; i < ECG_DIAG_POINTS; ++i) {
+    outEvent.input150[i] = quantizeOverlayByte(seg.seg300[i * 2]);
+    outEvent.recon150[i] = quantizeOverlayByte(recon300[i * 2]);
+  }
+  outEvent.beatId = static_cast<uint16_t>(seg.beatId & 0xFFFF);
+  outEvent.rrMs = seg.rrMs;
+  outEvent.hrBpmX10 = static_cast<uint16_t>(lroundf(currentHrBpm_ * 10.0f));
+  outEvent.maeX10000 = static_cast<uint16_t>(lroundf(fminf(6.5f, mae) * 10000.0f));
+  outEvent.thetaX10000 = static_cast<uint16_t>(lroundf(fminf(6.5f, theta) * 10000.0f));
+  outEvent.inferLatencyUs = inferLatencyUs;
+  outEvent.sqaScore = seg.sqaScore;
+
+  // SQA / Motion Gate FIRST: never push noisy/motion RR intervals into rrHist_
+  if (seg.sqaStatus != SQA_CLEAN || seg.segmentCorrupted) {
+    motionCooldown_ = 2; // Ignore 2 settling beats after sudden movement noise
+    lastTriage_ = TRIAGE_NORMAL;
+    lastRhythm_ = RHYTHM_ARTIFACT;
+    outEvent.triageState = static_cast<uint8_t>(lastTriage_);
+    outEvent.rhythmClass = static_cast<uint8_t>(lastRhythm_);
+    outEvent.sqaScore = (seg.sqaScore < 35) ? seg.sqaScore : 35;
+    return;
+  }
+
+  // Post-motion settling cooldown: let baseline & RR stabilize before flagging irregularities
+  if (motionCooldown_ > 0) {
+    motionCooldown_--;
+    lastTriage_ = TRIAGE_NORMAL;
+    lastRhythm_ = RHYTHM_ARTIFACT;
+    outEvent.triageState = static_cast<uint8_t>(lastTriage_);
+    outEvent.rhythmClass = static_cast<uint8_t>(lastRhythm_);
+    return;
+  }
+
   lastRrMs_ = seg.rrMs;
   if (rrCount_ < RR_HIST_LEN) {
     rrHist_[rrCount_++] = seg.rrMs;
@@ -57,6 +92,7 @@ void AlarmTriageEngine::evaluateBeat(
   uint16_t medRr = tmp[nMed / 2];
   if (medRr < 240) medRr = 240;
   currentHrBpm_ = 60000.0f / static_cast<float>(medRr);
+  outEvent.hrBpmX10 = static_cast<uint16_t>(lroundf(currentHrBpm_ * 10.0f));
 
   // HRV RMSSD & RR CV
   float meanRr = 0.0f;
@@ -76,29 +112,6 @@ void AlarmTriageEngine::evaluateBeat(
   float rrCv = sqrtf(rrVar / static_cast<float>(rrCount_)) / fmaxf(1.0f, meanRr);
   if (rrCount_ > 1) {
     hrvRmssdMs_ = static_cast<uint16_t>(lroundf(sqrtf(rmssdSum / static_cast<float>(rrCount_ - 1))));
-  }
-
-  // Fill overlay arrays (150 downsampled points)
-  for (int i = 0; i < ECG_DIAG_POINTS; ++i) {
-    outEvent.input150[i] = quantizeOverlayByte(seg.seg300[i * 2]);
-    outEvent.recon150[i] = quantizeOverlayByte(recon300[i * 2]);
-  }
-  outEvent.beatId = static_cast<uint16_t>(seg.beatId & 0xFFFF);
-  outEvent.rrMs = seg.rrMs;
-  outEvent.hrBpmX10 = static_cast<uint16_t>(lroundf(currentHrBpm_ * 10.0f));
-  outEvent.maeX10000 = static_cast<uint16_t>(lroundf(fminf(6.5f, mae) * 10000.0f));
-  outEvent.thetaX10000 = static_cast<uint16_t>(lroundf(fminf(6.5f, theta) * 10000.0f));
-  outEvent.inferLatencyUs = inferLatencyUs;
-  outEvent.sqaScore = seg.sqaScore;
-
-  // SQA Gate: skip classification on noisy/lead-off segments
-  if (seg.sqaStatus != SQA_CLEAN || seg.segmentCorrupted) {
-    lastTriage_ = TRIAGE_NORMAL;
-    lastRhythm_ = RHYTHM_ARTIFACT;
-    outEvent.triageState = static_cast<uint8_t>(lastTriage_);
-    outEvent.rhythmClass = static_cast<uint8_t>(lastRhythm_);
-    outEvent.sqaScore = (seg.sqaScore < 35) ? seg.sqaScore : 35;
-    return;
   }
 
   // Morphological & Temporal feature extraction
