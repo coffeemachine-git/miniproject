@@ -332,10 +332,11 @@ static void tinyMlInferenceTask(void* /*pv*/) {
 void setup() {
   Serial.begin(115200);
   analogReadResolution(12);
-  analogSetPinAttenuation(PIN_ECG_ADC, ADC_11db);
+  analogSetAttenuation(ADC_11db);
+  (void)analogRead(PIN_ECG_ADC); // Initialize ADC1 channel with 11 dB (0-3.3V) range
 
-  pinMode(PIN_LEAD_OFF_PLUS, INPUT);
-  pinMode(PIN_LEAD_OFF_MINUS, INPUT);
+  pinMode(PIN_LEAD_OFF_PLUS, INPUT_PULLDOWN);
+  pinMode(PIN_LEAD_OFF_MINUS, INPUT_PULLDOWN);
   pinMode(PIN_AFE_SDN, OUTPUT);
   digitalWrite(PIN_AFE_SDN, HIGH); // Enable AD8232 / MAX30003 AFE
   pinMode(PIN_STATUS_LED, OUTPUT);
