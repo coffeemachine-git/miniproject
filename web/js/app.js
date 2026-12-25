@@ -2,16 +2,16 @@
  * CardioPatch Mobile Companion Controller
  */
 
-import { CardioTransport } from './transport.js?v=3';
-import { EcgScopeChart, AutoencoderChart } from './charts.js?v=3';
+import { CardioTransport } from './transport.js?v=4';
+import { EcgScopeChart, AutoencoderChart } from './charts.js?v=4';
 import {
   encodePowerModeCmd,
   encodeThetaCmd,
   encodeResetCountersCmd,
   encodeInputSourceCmd
-} from './protocol.js?v=3';
-import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js?v=3';
-import { exportClinicalPdfReport } from './pdf_report.js?v=3';
+} from './protocol.js?v=4';
+import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js?v=4';
+import { exportClinicalPdfReport } from './pdf_report.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 
@@ -336,7 +336,13 @@ function updateInjectorUi() {
   $('injLeadOffToggle').classList.toggle('active-toggle', injState.leadOffOn);
 
   toggleBtn.disabled = !isHw;
-  if (!isHw) {
+  if (transport.mode === 'demo') {
+    pill.textContent = 'Demo';
+    pill.className = 'pill green';
+    toggleBtn.textContent = 'Running in Demo';
+    toggleBtn.className = 'btn subtle full';
+    $('injStatusNote').textContent = 'Demo active. Pick any rhythm or fault above.';
+  } else if (!isHw) {
     pill.textContent = 'Offline';
     pill.className = 'pill neutral';
     toggleBtn.textContent = 'Start';
@@ -481,7 +487,11 @@ $('btnConnectWifi').addEventListener('click', () => {
 
 $('btnConnectSim').addEventListener('click', () => {
   if (injState.active) stopInjection(false);
-  transport.connectSimulator();
+  phoneSynth.setRhythm($('injRhythmSelect').value || 'NSR', true);
+  phoneSynth.powerline50Hz = injState.humOn ? 0.85 : 0.02;
+  phoneSynth.leadOff = injState.leadOffOn;
+  transport.connectDemo(phoneSynth);
+  flashButtonLabel($('btnConnectSim'), 'Demo On', 900);
 });
 
 $('btnConnectBle').addEventListener('click', async () => {
@@ -634,20 +644,16 @@ async function autoConnect() {
       if (info && info.transport === 'wifi') {
         const host = location.host || info.ip || '192.168.4.1';
         $('wifiHostInput').value = host;
-        // Hide PC Demo button when hosted directly on the board
-        $('btnConnectSim').hidden = true;
-        const grid = document.querySelector('.connect-grid');
-        if (grid) grid.style.gridTemplateColumns = '1fr 1fr';
         transport.connectWifi(host);
         return;
       }
     }
   } catch {
-    // Fall back to simulator WebSocket when hosted by Node.js test bench
+    // Fall back to built-in Demo mode when not hosted by board
   } finally {
     if (tid) clearTimeout(tid);
   }
-  transport.connectSimulator();
+  transport.connectDemo(phoneSynth);
 }
 
 autoConnect();

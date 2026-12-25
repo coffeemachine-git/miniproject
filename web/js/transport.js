@@ -6,7 +6,16 @@
  * Mode 3: 'wifi' -> Connects directly over Wi-Fi WebSocket (ws://<ip>/ws/ble) to ESP32-S3
  */
 
-import { BLE_UUIDS, decodeBlePacket, encodeEcgInjectBurst } from './protocol.js?v=3';
+import {
+  BLE_UUIDS,
+  decodeBlePacket,
+  encodeEcgInjectBurst,
+  SQA_LABELS,
+  TRIAGE_LABELS,
+  RHYTHM_NAMES,
+  RHYTHM_SHORT
+} from './protocol.js?v=4';
+import { EcgSynthesizer, evaluateBeatMorphology } from './ecg_synthesizer.js?v=4';
 
 export class CardioTransport {
   constructor({ onPacket, onStatus }) {
@@ -21,6 +30,9 @@ export class CardioTransport {
     this._bleWriteChain = Promise.resolve();
     this._pendingBurstWrites = 0;
     this.bleInjectChunkSize = 25;
+    this._demoTimer = null;
+    this._demoSynth = null;
+    this._demoState = null;
   }
 
   _emitStatus(state, label, mode = this.mode) {
@@ -74,41 +86,166 @@ export class CardioTransport {
     };
   }
 
-  connectSimulator() {
+  connectDemo(synth = null) {
     this.disconnect();
-    this.mode = 'sim';
-    this._emitStatus('connecting', 'Connecting…', 'sim');
-
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${location.host}/ws/ble`;
-    const ws = new WebSocket(wsUrl);
-    ws.binaryType = 'arraybuffer';
-    this.ws = ws;
-
-    ws.onopen = () => {
-      this._emitStatus('connected', 'Simulator', 'sim');
+    this.mode = 'demo';
+    this._demoSynth = synth || new EcgSynthesizer(2026);
+    const st = {
+      theta: 0.015,
+      powerMode: 1,
+      beatId: 0,
+      retainedCount: 0,
+      deferredCount: 0,
+      lastRrMs: 833,
+      hrBpm: 72,
+      hrvRmssdMs: 32,
+      mae: 0.0095,
+      triageState: 0,
+      rhythmClass: 0,
+      sqaStatus: 0,
+      sqaScore: 98,
+      tickCount: 0
     };
+    this._demoState = st;
+    this._emitStatus('connected', 'Demo', 'demo');
 
-    ws.onmessage = (ev) => {
-      if (ev.data instanceof ArrayBuffer) {
-        const pkt = decodeBlePacket(new DataView(ev.data));
-        if (pkt && this.onPacket) this.onPacket(pkt);
+    const buildOverlay = (beatType, params) => {
+      const arr = new Float32Array(150);
+      let minV = Infinity;
+      let maxV = -Infinity;
+      for (let i = 0; i < 150; i++) {
+        const v = evaluateBeatMorphology(i / 149, beatType, params);
+        arr[i] = v;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
       }
+      const span = Math.max(1e-5, maxV - minV);
+      for (let i = 0; i < 150; i++) arr[i] = (arr[i] - minV) / span;
+      return arr;
     };
 
-    ws.onclose = () => {
-      if (this.mode === 'sim') {
-        this._emitStatus('disconnected', 'Offline', 'sim');
-        clearTimeout(this.wsReconnectTimer);
-        this.wsReconnectTimer = setTimeout(() => {
-          if (this.mode === 'sim') this.connectSimulator();
-        }, 2000);
+    const emitTelemetry = () => {
+      if (this.mode !== 'demo' || !this.onPacket) return;
+      this.onPacket({
+        type: 'telemetry',
+        sqaStatus: st.sqaStatus,
+        sqaLabel: SQA_LABELS[st.sqaStatus] || 'Good',
+        sqaScore: st.sqaScore,
+        batteryPct: 96,
+        hrBpm: st.hrBpm,
+        lastRrMs: st.lastRrMs,
+        hrvRmssdMs: st.hrvRmssdMs,
+        powerMode: st.powerMode,
+        inferLatencyMs: 4.3,
+        mae: st.mae,
+        theta: st.theta,
+        triageState: st.triageState,
+        triageLabel: TRIAGE_LABELS[st.triageState] || 'Normal',
+        rhythmClass: st.rhythmClass,
+        rhythmName: RHYTHM_NAMES[st.rhythmClass] || 'Normal',
+        rhythmShort: RHYTHM_SHORT[st.rhythmClass] || 'Normal',
+        rPeakAmpMv: 1.18,
+        retainedCount: st.retainedCount,
+        deferredCount: st.deferredCount
+      });
+    };
+
+    emitTelemetry();
+
+    this._demoTimer = setInterval(() => {
+      if (this.mode !== 'demo' || !this._demoSynth) return;
+      const syn = this._demoSynth;
+      const samplesMv = new Float32Array(10);
+      let startIdx = syn.sampleIndex;
+      let beatTriggered = false;
+
+      for (let i = 0; i < 10; i++) {
+        const s = syn.nextSample();
+        samplesMv[i] = s.rawMv;
+        if (s.isRPeak) beatTriggered = true;
       }
-    };
 
-    ws.onerror = () => {
-      try { ws.close(); } catch {}
-    };
+      st.sqaStatus = syn.leadOff ? 2 : (syn.motionBurstSamplesLeft > 0 ? 1 : 0);
+      st.sqaScore = st.sqaStatus === 2 ? 0 : (st.sqaStatus === 1 ? 35 : (syn.powerline50Hz > 0.3 ? 84 : 98));
+
+      if (this.onPacket && (st.powerMode === 1 || st.triageState === 3)) {
+        this.onPacket({ type: 'ecg', startSampleIdx: startIdx, samplesMv });
+      }
+
+      if (beatTriggered) {
+        st.beatId++;
+        st.lastRrMs = Math.max(240, Math.min(2000, Math.round(syn.currentRrSec * 1000)));
+        st.hrBpm = 60000 / st.lastRrMs;
+        st.hrvRmssdMs = syn.rhythm === 'AFIB' ? 112 : (syn.rhythm === 'BIGEMINY' ? 88 : 28);
+
+        let cls = 0;
+        let mae = 0.009 + Math.random() * 0.002;
+        if (st.sqaStatus !== 0) {
+          cls = 10;
+          mae = 0.008;
+        } else {
+          switch (syn.rhythm) {
+            case 'PVC':      cls = syn.currentBeatType === 'V' ? 1 : 0; mae = cls ? 0.044 : 0.0095; break;
+            case 'BIGEMINY': cls = syn.currentBeatType === 'V' ? 2 : 0; mae = cls ? 0.048 : 0.010;  break;
+            case 'AFIB':     cls = 3; mae = 0.025 + Math.random() * 0.006; break;
+            case 'VTACH':    cls = 4; mae = 0.068 + Math.random() * 0.008; break;
+            case 'BRADY':    cls = 5; mae = 0.011; break;
+            case 'TACHY':    cls = 6; mae = 0.013; break;
+            case 'APB':      cls = syn.currentBeatType === 'A' ? 7 : 0; mae = cls ? 0.024 : 0.0095; break;
+            case 'LBBB':     cls = 8; mae = 0.042 + Math.random() * 0.005; break;
+            case 'ST_DEV':   cls = 9; mae = 0.036 + Math.random() * 0.004; break;
+            default:         cls = 0; mae = 0.009 + Math.random() * 0.002; break;
+          }
+        }
+
+        let tri = 0;
+        if (st.sqaStatus !== 0 || cls === 0) {
+          tri = 0;
+        } else if (cls === 2 || cls === 3 || cls === 4 || cls === 5) {
+          tri = 3;
+          st.retainedCount++;
+        } else if (mae > st.theta || cls === 6 || cls === 7) {
+          tri = 2;
+          st.deferredCount++;
+        }
+
+        st.rhythmClass = cls;
+        st.mae = mae;
+        st.triageState = tri;
+
+        if (this.onPacket) {
+          const input150 = buildOverlay(syn.currentBeatType, syn.currentBeatParams);
+          const recon150 = buildOverlay('N', syn.currentBeatParams);
+          this.onPacket({
+            type: 'diag',
+            beatId: st.beatId,
+            triageState: tri,
+            triageLabel: TRIAGE_LABELS[tri] || 'Normal',
+            rhythmClass: cls,
+            rhythmName: RHYTHM_NAMES[cls] || 'Normal',
+            rhythmShort: RHYTHM_SHORT[cls] || 'Normal',
+            sqaScore: st.sqaScore,
+            rrMs: st.lastRrMs,
+            hrBpm: st.hrBpm,
+            mae: st.mae,
+            theta: st.theta,
+            inferLatencyMs: 4.3,
+            input150,
+            recon150,
+            timestamp: Date.now()
+          });
+        }
+      }
+
+      if (++st.tickCount >= 12) {
+        st.tickCount = 0;
+        emitTelemetry();
+      }
+    }, 40);
+  }
+
+  connectSimulator() {
+    this.connectDemo(this._demoSynth);
   }
 
   async connectWebBluetooth() {
@@ -180,6 +317,19 @@ export class CardioTransport {
   }
 
   async sendCommand(bytes) {
+    if (this.mode === 'demo' && this._demoState && bytes && bytes.length > 0) {
+      const cmd = bytes[0];
+      if (cmd === 0x01 && bytes.length >= 2) {
+        this._demoState.powerMode = bytes[1] ? 1 : 0;
+      } else if (cmd === 0x02 && bytes.length >= 3) {
+        const v = bytes[1] | (bytes[2] << 8);
+        this._demoState.theta = v / 10000.0;
+      } else if (cmd === 0x04) {
+        this._demoState.retainedCount = 0;
+        this._demoState.deferredCount = 0;
+      }
+      return;
+    }
     if ((this.mode === 'sim' || this.mode === 'wifi') && this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(bytes);
     } else if (this.mode === 'ble' && this.bleCmdChar) {
@@ -233,6 +383,8 @@ export class CardioTransport {
 
   disconnect() {
     clearTimeout(this.wsReconnectTimer);
+    clearInterval(this._demoTimer);
+    this._demoTimer = null;
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
