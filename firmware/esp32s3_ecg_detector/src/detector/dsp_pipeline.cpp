@@ -105,13 +105,6 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
   float aSat = suddenSpike ? (1.0f / 15.0f) : (1.0f / 180.0f);
   sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (suddenSpike ? 1.0f : 0.0f);
 
-  if (suddenSpike) {
-    // Hold motion-noise gate for 2.0s so IIR filters settle before resuming detection
-    motionHoldSamples_ = 500;
-  } else if (motionHoldSamples_ > 0) {
-    motionHoldSamples_--;
-  }
-
   if (hwLeadOff) {
     leadOffSamples_ = (leadOffSamples_ < 250) ? leadOffSamples_ + 2 : 250;
   } else {
@@ -119,6 +112,7 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
   }
 
   if (leadOffSamples_ > 40 || (hwLeadOff && sqaSatCount_ > 0.25f)) {
+    motionHoldSamples_ = 250;
     sqaStatus_ = SQA_LEAD_OFF;
     sqaScore_ = 0;
     return;
@@ -132,24 +126,28 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
   float hfRatio = hfRms / denom;
   float lfRatio = lfRms / denom;
 
-  float score = 100.0f;
-  if (hfRatio > 0.45f) score -= fminf(72.0f, (hfRatio - 0.45f) * 110.0f);
-  if (lfRatio > 1.25f) score -= fminf(40.0f, (lfRatio - 1.25f) * 32.0f);
-  if (sqaSatCount_ > 0.06f) score -= fminf(75.0f, sqaSatCount_ * 240.0f);
-  if (sigRms < 0.04f) score -= 75.0f;
-  if (sigRms > 0.80f) score -= fminf(72.0f, (sigRms - 0.80f) * 100.0f);
+  // Raw signal quality responds to low-level EMG fuzz (hfRatio) and baseline wander (lfRatio)
+  float rawScore = 100.0f;
+  if (hfRatio > 0.35f) rawScore -= fminf(70.0f, (hfRatio - 0.35f) * 120.0f);
+  if (lfRatio > 0.95f) rawScore -= fminf(45.0f, (lfRatio - 0.95f) * 40.0f);
+  if (sqaSatCount_ > 0.05f) rawScore -= fminf(75.0f, sqaSatCount_ * 240.0f);
+  if (sigRms < 0.04f) rawScore -= 75.0f;
+  if (sigRms > 0.85f) rawScore -= fminf(72.0f, (sigRms - 0.85f) * 100.0f);
+  if (rawScore < 0.0f) rawScore = 0.0f;
+  if (rawScore > 100.0f) rawScore = 100.0f;
 
-  if (motionHoldSamples_ > 0 && score > 45.0f) {
-    score = 45.0f;
+  // Only extend hold from RAW noise (never from capped score) so recovery is guaranteed
+  if (suddenSpike) {
+    motionHoldSamples_ = 375; // 1.5s settle after sudden bump
+  } else if (rawScore < 58.0f) {
+    if (motionHoldSamples_ < 200) motionHoldSamples_ = 200; // 0.8s settle after low-level motion
+  } else if (motionHoldSamples_ > 0) {
+    motionHoldSamples_--;
   }
 
-  if (score < 0.0f) score = 0.0f;
-  if (score > 100.0f) score = 100.0f;
-  sqaScore_ = static_cast<uint8_t>(lroundf(score));
-  sqaStatus_ = (sqaScore_ < 58 || motionHoldSamples_ > 0) ? SQA_NOISY : SQA_CLEAN;
-  if (sqaStatus_ == SQA_NOISY && motionHoldSamples_ < 250) {
-    motionHoldSamples_ = 250; // 1.0s settle tail after any SQA noise drop
-  }
+  float displayScore = (motionHoldSamples_ > 0 && rawScore > 50.0f) ? 50.0f : rawScore;
+  sqaScore_ = static_cast<uint8_t>(lroundf(displayScore));
+  sqaStatus_ = (rawScore < 58.0f || motionHoldSamples_ > 0) ? SQA_NOISY : SQA_CLEAN;
 }
 
 bool EcgDspPipeline::extractSegment(uint32_t startIdx, uint32_t endIdx, float rPeakAmpMv, RrSegmentMsg& outMsg) {

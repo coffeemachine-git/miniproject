@@ -50,4 +50,5 @@ private:
   uint16_t    retainedCount_      = 0;
   uint16_t    deferredCount_      = 0;
   int         motionCooldown_     = 0;
+  int         anomStreak_         = 0;
 };

@@ -15,6 +15,7 @@ void AlarmTriageEngine::init() {
   lastTriage_ = TRIAGE_NORMAL;
   lastRhythm_ = RHYTHM_NSR;
   motionCooldown_ = 0;
+  anomStreak_ = 0;
   resetCounters();
 }
 
@@ -54,6 +55,7 @@ void AlarmTriageEngine::evaluateBeat(
   // SQA / Motion Gate FIRST: never push noisy/motion RR intervals into rrHist_
   if (seg.sqaStatus != SQA_CLEAN || seg.segmentCorrupted) {
     motionCooldown_ = 2; // Ignore 2 settling beats after sudden movement noise
+    anomStreak_ = 0;
     lastTriage_ = TRIAGE_NORMAL;
     lastRhythm_ = RHYTHM_ARTIFACT;
     outEvent.triageState = static_cast<uint8_t>(lastTriage_);
@@ -65,6 +67,7 @@ void AlarmTriageEngine::evaluateBeat(
   // Post-motion settling cooldown: let baseline & RR stabilize before flagging irregularities
   if (motionCooldown_ > 0) {
     motionCooldown_--;
+    anomStreak_ = 0;
     lastTriage_ = TRIAGE_NORMAL;
     lastRhythm_ = RHYTHM_ARTIFACT;
     outEvent.triageState = static_cast<uint8_t>(lastTriage_);
@@ -173,6 +176,12 @@ void AlarmTriageEngine::evaluateBeat(
   }
 
   uint8_t isAnom = (cls != RHYTHM_NSR) ? 1 : 0;
+  if (isAnom) {
+    anomStreak_++;
+  } else {
+    anomStreak_ = 0;
+  }
+
   if (anomCount_ < ANOM_HIST_LEN) {
     anomHist_[anomCount_++] = isAnom;
   } else {
@@ -183,26 +192,32 @@ void AlarmTriageEngine::evaluateBeat(
   int recentAnoms = 0;
   for (int i = 0; i < anomCount_; ++i) recentAnoms += anomHist_[i];
 
-  // Severity classification: Normal / Anomaly (TRIAGE_DEFER) / Critical (TRIAGE_RETAIN)
+  // Multi-second persistence gate: require >=3 anomalous beats (~2.5-3s) before flagging
+  bool persistentIrregularity = (anomStreak_ >= 3) || (recentAnoms >= 3);
+
   TriageState triage = TRIAGE_NORMAL;
-  if (cls == RHYTHM_NSR) {
+  RhythmClass reportedCls = RHYTHM_NSR;
+  if (cls == RHYTHM_NSR || !persistentIrregularity) {
     triage = TRIAGE_NORMAL;
+    reportedCls = RHYTHM_NSR;
   } else if (
     cls == RHYTHM_VTACH ||
     cls == RHYTHM_AFIB ||
     cls == RHYTHM_BIGEMINY ||
-    (cls == RHYTHM_BRADY && recentAnoms >= 2) ||
+    cls == RHYTHM_BRADY ||
     (recentAnoms >= 3 && mae > theta * 1.35f)
   ) {
     triage = TRIAGE_RETAIN;
+    reportedCls = cls;
     retainedCount_++;
   } else {
     triage = TRIAGE_DEFER;
+    reportedCls = cls;
     deferredCount_++;
   }
 
   lastTriage_ = triage;
-  lastRhythm_ = cls;
+  lastRhythm_ = reportedCls;
   outEvent.triageState = static_cast<uint8_t>(triage);
-  outEvent.rhythmClass = static_cast<uint8_t>(cls);
+  outEvent.rhythmClass = static_cast<uint8_t>(reportedCls);
 }
