@@ -24,15 +24,16 @@ public:
   float getTheta() const { return activeTheta_; }
   void  setTheta(float t);
   void  calibrateBaseline(float mae, float hrBpm);
-  void  resetCalibration();
+  void  resetCalibration(bool testInjectMode = false);
 
 private:
-  dl::Model* model_        = nullptr;
-  float      mu_           = 0.022f;
-  float      sigma_        = 0.005f;
-  float      activeTheta_  = 0.042f;
-  bool       userOverride_ = false;
-  int        calCount_     = 0;
-  float      calSum_       = 0.0f;
-  float      calSumSq_     = 0.0f;
+  dl::Model* model_          = nullptr;
+  float      mu_             = 0.022f;
+  float      sigma_          = 0.005f;
+  float      activeTheta_    = 0.042f;
+  bool       userOverride_   = false;
+  bool       testInjectMode_ = false;
+  int        calCount_       = 0;
+  float      calSum_         = 0.0f;
+  float      calSumSq_       = 0.0f;
 };

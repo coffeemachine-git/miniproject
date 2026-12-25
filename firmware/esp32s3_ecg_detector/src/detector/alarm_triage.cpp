@@ -2,7 +2,7 @@
 #include <math.h>
 #include <string.h>
 
-void AlarmTriageEngine::init() {
+void AlarmTriageEngine::init(bool testInjectMode) {
   memset(rrHist_, 0, sizeof(rrHist_));
   memset(classHist_, 0, sizeof(classHist_));
   memset(anomHist_, 0, sizeof(anomHist_));
@@ -16,6 +16,7 @@ void AlarmTriageEngine::init() {
   lastRhythm_ = RHYTHM_NSR;
   motionCooldown_ = 0;
   anomStreak_ = 0;
+  testInjectMode_ = testInjectMode;
   resetCounters();
 }
 
@@ -192,8 +193,9 @@ void AlarmTriageEngine::evaluateBeat(
   int recentAnoms = 0;
   for (int i = 0; i < anomCount_; ++i) recentAnoms += anomHist_[i];
 
-  // Multi-second persistence gate: require >=3 anomalous beats (~2.5-3s) before flagging
-  bool persistentIrregularity = (anomStreak_ >= 3) || (recentAnoms >= 3);
+  // Multi-second persistence gate on real sensor (>=3 anomalous beats, ~2.5-3s);
+  // immediate response in Test Signal / Demo mode so simulated rhythms show up right away
+  bool persistentIrregularity = testInjectMode_ || (anomStreak_ >= 3) || (recentAnoms >= 3);
 
   TriageState triage = TRIAGE_NORMAL;
   RhythmClass reportedCls = RHYTHM_NSR;

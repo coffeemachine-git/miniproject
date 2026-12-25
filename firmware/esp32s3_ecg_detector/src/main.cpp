@@ -191,10 +191,11 @@ static void dspAcquisitionTask(void* /*pv*/) {
 
     if (gResetDspRequested) {
       gResetDspRequested = false;
+      bool isTestInj = (gInputSource == INPUT_BLE_INJECT);
       gDsp.init();
-      gTriage.init();
+      gTriage.init(isTestInj);
 #ifdef USE_ESPDL_MODEL
-      gAutoencoder.resetCalibration();
+      gAutoencoder.resetCalibration(isTestInj);
 #endif
       burstIdx = 0;
     }
@@ -320,7 +321,9 @@ static void tinyMlInferenceTask(void* /*pv*/) {
         gLastMae = mae;
         gLastLatUs = latUs;
 #ifdef USE_ESPDL_MODEL
-        gAutoencoder.calibrateBaseline(mae, gTriage.getHrBpm());
+        if (gInputSource == INPUT_HW_ADC) {
+          gAutoencoder.calibrateBaseline(mae, gTriage.getHrBpm());
+        }
 #endif
       }
 

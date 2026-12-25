@@ -26,17 +26,25 @@ void EspdlAutoencoder::init() {
   }
 }
 
-void EspdlAutoencoder::resetCalibration() {
-  calCount_ = 0;
-  calSum_   = 0.0f;
-  calSumSq_ = 0.0f;
-  if (!userOverride_) {
+void EspdlAutoencoder::resetCalibration(bool testInjectMode) {
+  testInjectMode_ = testInjectMode;
+  userOverride_   = false;
+  calCount_       = 0;
+  calSum_         = 0.0f;
+  calSumSq_       = 0.0f;
+  if (testInjectMode_) {
+    mu_          = ESPDL_NORM_MAE_MU;
+    sigma_       = ESPDL_NORM_MAE_SIGMA;
+    activeTheta_ = ESPDL_DEFAULT_THETA;
+  } else {
+    mu_          = 0.022f;
+    sigma_       = 0.005f;
     activeTheta_ = 0.042f;
   }
 }
 
 void EspdlAutoencoder::calibrateBaseline(float mae, float hrBpm) {
-  if (userOverride_ || calCount_ >= 8) return;
+  if (testInjectMode_ || userOverride_ || calCount_ >= 8) return;
   if (hrBpm < 50.0f || hrBpm > 110.0f || mae <= 0.002f || mae > 0.075f) return;
 
   calCount_++;

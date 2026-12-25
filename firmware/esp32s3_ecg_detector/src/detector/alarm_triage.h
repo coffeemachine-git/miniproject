@@ -9,7 +9,7 @@
  */
 class AlarmTriageEngine {
 public:
-  void init();
+  void init(bool testInjectMode = false);
   void resetCounters();
 
   void evaluateBeat(
@@ -51,4 +51,5 @@ private:
   uint16_t    deferredCount_      = 0;
   int         motionCooldown_     = 0;
   int         anomStreak_         = 0;
+  bool        testInjectMode_     = false;
 };
