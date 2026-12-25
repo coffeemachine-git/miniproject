@@ -254,12 +254,14 @@ static void dspAcquisitionTask(void* /*pv*/) {
       uint16_t rr = gTriage.getLastRrMs();
       uint16_t hrv = gTriage.getHrvRmssdMs();
       uint8_t pm = static_cast<uint8_t>(gPowerMode);
-      uint8_t tr = static_cast<uint8_t>(gTriage.getLastTriage());
-      uint8_t rh = static_cast<uint8_t>(gTriage.getLastRhythm());
-      uint16_t retCnt = gTriage.getRetainedCount();
-      uint16_t defCnt = gTriage.getDeferredCount();
       uint8_t sqaSt = static_cast<uint8_t>(gDsp.getSqaStatus());
       uint8_t sqaSc = gDsp.getSqaScore();
+      uint8_t tr = (sqaSt != SQA_CLEAN) ? static_cast<uint8_t>(TRIAGE_NORMAL)
+                                        : static_cast<uint8_t>(gTriage.getLastTriage());
+      uint8_t rh = (sqaSt != SQA_CLEAN) ? static_cast<uint8_t>(RHYTHM_ARTIFACT)
+                                        : static_cast<uint8_t>(gTriage.getLastRhythm());
+      uint16_t retCnt = gTriage.getRetainedCount();
+      uint16_t defCnt = gTriage.getDeferredCount();
       float th = gAutoencoder.getTheta();
 
       gBle.notifyTelemetry(
@@ -276,20 +278,23 @@ static void dspAcquisitionTask(void* /*pv*/) {
     // 1 Hz USB Serial status output for live monitoring during Phone BLE / Wi-Fi testing
     if (++logDivider >= ECG_SAMPLE_RATE_HZ) {
       logDivider = 0;
+      float humR = 0.0f, lfR = 0.0f, hfR = 0.0f, qrsR = 0.0f;
+      gDsp.getSqaDebug(humR, lfR, hfR, qrsR);
+      uint8_t sqaStNow = static_cast<uint8_t>(gDsp.getSqaStatus());
+      uint8_t rhyNow = (sqaStNow != SQA_CLEAN) ? static_cast<uint8_t>(RHYTHM_ARTIFACT)
+                                               : static_cast<uint8_t>(gTriage.getLastRhythm());
       Serial.printf(
-        "[miniprojekt] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.4f/%.4f | RHY=%u TRI=%u | LAT=%.1f ms | TEMP=%.1fC (T%u) | WIFI=%d\n",
+        "[miniprojekt] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% (H=%.2f L=%.2f F=%.2f Q=%.2f) | MAE=%.4f/%.4f | RHY=%u TRI=%u | TEMP=%.1fC\n",
         (gInputSource == INPUT_BLE_INJECT) ? "TEST_INJ" : "HW_ADC",
         gTriage.getHrBpm(),
         gTriage.getLastRrMs(),
         gDsp.getSqaScore(),
+        humR, lfR, hfR, qrsR,
         gLastMae,
         gAutoencoder.getTheta(),
-        static_cast<unsigned>(gTriage.getLastRhythm()),
+        static_cast<unsigned>(rhyNow),
         static_cast<unsigned>(gTriage.getLastTriage()),
-        static_cast<float>(gLastLatUs) / 1000.0f,
-        gChipTempC,
-        static_cast<unsigned>(gThermalLevel),
-        gWifi.clientCount()
+        gChipTempC
       );
     }
 #endif

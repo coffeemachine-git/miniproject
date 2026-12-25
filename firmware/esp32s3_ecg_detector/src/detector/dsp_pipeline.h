@@ -31,9 +31,15 @@ public:
   SqaStatus getSqaStatus() const { return sqaStatus_; }
   uint8_t   getSqaScore()  const { return sqaScore_; }
   uint32_t  getSampleIdx() const { return sampleIdx_; }
+  void      getSqaDebug(float& humRatio, float& lfRatio, float& hfRatio, float& qrsRms) const {
+    humRatio = lastHumRatio_;
+    lfRatio  = lastLfRatio_;
+    hfRatio  = lastHfRatio_;
+    qrsRms   = lastQrsRms_;
+  }
 
 private:
-  void updateSqa(float notchedMv, float filtMv, uint16_t adc12bit, bool hwLeadOff);
+  void updateSqa(float rawMv, float notchedMv, float filtMv, float qrsBp, uint16_t adc12bit, bool hwLeadOff);
   bool extractSegment(uint32_t startIdx, uint32_t endIdx, float rPeakAmpMv, RrSegmentMsg& outMsg);
 
   BiquadFilter notch50_;
@@ -67,10 +73,17 @@ private:
 
   // SQA & sudden-motion gate state
   float     sqaFiltEnergy_ = 0.0f;
+  float     sqaQrsEnergy_  = 0.0f;
+  float     sqaHumEnergy_  = 0.0f;
   float     sqaHfEnergy_   = 0.0f;
   float     sqaLfEnergy_   = 0.0f;
+  float     sqaDcMean_     = 0.0f;
   float     sqaSatCount_   = 0.0f;
   float     prevFiltMv_    = 0.0f;
+  float     lastHumRatio_  = 0.0f;
+  float     lastLfRatio_   = 0.0f;
+  float     lastHfRatio_   = 0.0f;
+  float     lastQrsRms_    = 0.0f;
   int       leadOffSamples_    = 0;
   int       motionHoldSamples_ = 0;
   SqaStatus sqaStatus_ = SQA_CLEAN;

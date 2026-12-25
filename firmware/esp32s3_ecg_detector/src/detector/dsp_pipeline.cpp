@@ -49,8 +49,8 @@ void EcgDspPipeline::init() {
   // 4th-order cascaded 35 Hz Butterworth LPF (2x 2nd-order sections) for smooth, low-EMG ECG
   lpf35a_.initLowPass(ECG_SAMPLE_RATE_HZ, 35.0f, 0.5411961f);
   lpf35b_.initLowPass(ECG_SAMPLE_RATE_HZ, 35.0f, 1.3065630f);
-  hfFilter_.initHighPass(ECG_SAMPLE_RATE_HZ, 38.0f);
-  lfFilter_.initLowPass(ECG_SAMPLE_RATE_HZ, 0.6f);
+  hfFilter_.initHighPass(ECG_SAMPLE_RATE_HZ, 28.0f);
+  lfFilter_.initLowPass(ECG_SAMPLE_RATE_HZ, 2.2f);
   qrsHpf_.initHighPass(ECG_SAMPLE_RATE_HZ, 5.0f);
   qrsLpf_.initLowPass(ECG_SAMPLE_RATE_HZ, 18.0f);
 
@@ -69,29 +69,48 @@ void EcgDspPipeline::init() {
   lastRPeakSlope_ = 0.0f;
   lastRPeakIdx_ = -1000;
   sqaFiltEnergy_ = 0.05f;
-  sqaHfEnergy_ = 0.0f;
-  sqaLfEnergy_ = 0.0f;
-  sqaSatCount_ = 0.0f;
-  prevFiltMv_ = 0.0f;
+  sqaQrsEnergy_  = 0.02f;
+  sqaHumEnergy_  = 0.0f;
+  sqaHfEnergy_   = 0.0f;
+  sqaLfEnergy_   = 0.0f;
+  sqaDcMean_     = 0.0f;
+  sqaSatCount_   = 0.0f;
+  prevFiltMv_    = 0.0f;
+  lastHumRatio_  = 0.0f;
+  lastLfRatio_   = 0.0f;
+  lastHfRatio_   = 0.0f;
+  lastQrsRms_    = 0.0f;
   leadOffSamples_ = 0;
   motionHoldSamples_ = 0;
   sqaStatus_ = SQA_CLEAN;
   sqaScore_ = 98;
 }
 
-void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit, bool hwLeadOff) {
+void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float qrsBp, uint16_t adc12bit, bool hwLeadOff) {
+  // 50 Hz mains hum removed by notch (surges immediately when ground/RLD moves)
+  float hum = rawMv - notchedMv;
+  // Remove static DC offset before low-frequency (0.2-2.2 Hz) motion sway filter
+  sqaDcMean_ += 0.002f * (notchedMv - sqaDcMean_);
+  float acNotched = notchedMv - sqaDcMean_;
+
   float hf = hfFilter_.process(notchedMv);
-  float lf = lfFilter_.process(notchedMv);
+  float lf = lfFilter_.process(acNotched);
 
   float filtE = filtMv * filtMv;
-  float hfE = hf * hf;
-  float lfE = lf * lf;
+  float qrsE  = qrsBp * qrsBp;
+  float humE  = hum * hum;
+  float hfE   = hf * hf;
+  float lfE   = lf * lf;
 
   float aFilt = (filtE > sqaFiltEnergy_) ? (1.0f / 40.0f) : (1.0f / 220.0f);
-  float aHf   = (hfE   > sqaHfEnergy_)   ? (1.0f / 25.0f) : (1.0f / 220.0f);
-  float aLf   = (lfE   > sqaLfEnergy_)   ? (1.0f / 80.0f) : (1.0f / 220.0f);
+  float aQrs  = (qrsE  > sqaQrsEnergy_)  ? (1.0f / 45.0f) : (1.0f / 240.0f);
+  float aHum  = (humE  > sqaHumEnergy_)  ? (1.0f / 25.0f) : (1.0f / 180.0f);
+  float aHf   = (hfE   > sqaHfEnergy_)   ? (1.0f / 25.0f) : (1.0f / 200.0f);
+  float aLf   = (lfE   > sqaLfEnergy_)   ? (1.0f / 50.0f) : (1.0f / 200.0f);
 
   sqaFiltEnergy_ = (1.0f - aFilt) * sqaFiltEnergy_ + aFilt * filtE;
+  sqaQrsEnergy_  = (1.0f - aQrs)  * sqaQrsEnergy_  + aQrs  * qrsE;
+  sqaHumEnergy_  = (1.0f - aHum)  * sqaHumEnergy_  + aHum  * humE;
   sqaHfEnergy_   = (1.0f - aHf)   * sqaHfEnergy_   + aHf   * hfE;
   sqaLfEnergy_   = (1.0f - aLf)   * sqaLfEnergy_   + aLf   * lfE;
 
@@ -99,9 +118,9 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
   prevFiltMv_ = filtMv;
 
   bool suddenSpike = (adc12bit <= 40 || adc12bit >= 4055 ||
-                      fabsf(notchedMv) > 2.0f ||
-                      fabsf(filtMv) > 1.95f ||
-                      slewMv > 0.70f);
+                      fabsf(acNotched) > 2.0f ||
+                      fabsf(filtMv) > 1.90f ||
+                      slewMv > 0.65f);
   float aSat = suddenSpike ? (1.0f / 15.0f) : (1.0f / 180.0f);
   sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (suddenSpike ? 1.0f : 0.0f);
 
@@ -119,35 +138,46 @@ void EcgDspPipeline::updateSqa(float notchedMv, float filtMv, uint16_t adc12bit,
   }
 
   float sigRms = sqrtf(sqaFiltEnergy_ > 1e-6f ? sqaFiltEnergy_ : 1e-6f);
-  float hfRms  = sqrtf(sqaHfEnergy_ > 0.0f ? sqaHfEnergy_ : 0.0f);
-  float lfRms  = sqrtf(sqaLfEnergy_ > 0.0f ? sqaLfEnergy_ : 0.0f);
+  float qrsRms = sqrtf(sqaQrsEnergy_  > 1e-6f ? sqaQrsEnergy_  : 1e-6f);
+  float humRms = sqrtf(sqaHumEnergy_  > 0.0f  ? sqaHumEnergy_  : 0.0f);
+  float hfRms  = sqrtf(sqaHfEnergy_   > 0.0f  ? sqaHfEnergy_   : 0.0f);
+  float lfRms  = sqrtf(sqaLfEnergy_   > 0.0f  ? sqaLfEnergy_   : 0.0f);
 
-  float denom = sigRms > 0.08f ? sigRms : 0.08f;
-  float hfRatio = hfRms / denom;
-  float lfRatio = lfRms / denom;
+  // Use 5-18 Hz QRS RMS as reference so low-frequency ground sway cannot inflate the denominator
+  float qrsDenom = qrsRms > 0.05f ? qrsRms : 0.05f;
+  float humRatio = humRms / qrsDenom;
+  float hfRatio  = hfRms  / qrsDenom;
+  float lfRatio  = lfRms  / qrsDenom;
 
-  // Raw signal quality responds to low-level EMG fuzz (hfRatio) and baseline wander (lfRatio)
+  lastHumRatio_ = humRatio;
+  lastLfRatio_  = lfRatio;
+  lastHfRatio_  = hfRatio;
+  lastQrsRms_   = qrsRms;
+
+  // Proportional SQA: catches 50Hz ground hum, 0.2-2.2Hz sway, excess in-band motion energy, EMG, and spikes
   float rawScore = 100.0f;
-  if (hfRatio > 0.35f) rawScore -= fminf(70.0f, (hfRatio - 0.35f) * 120.0f);
-  if (lfRatio > 0.95f) rawScore -= fminf(45.0f, (lfRatio - 0.95f) * 40.0f);
-  if (sqaSatCount_ > 0.05f) rawScore -= fminf(75.0f, sqaSatCount_ * 240.0f);
-  if (sigRms < 0.04f) rawScore -= 75.0f;
-  if (sigRms > 0.85f) rawScore -= fminf(72.0f, (sigRms - 0.85f) * 100.0f);
+  if (humRatio > 0.35f) rawScore -= fminf(65.0f, (humRatio - 0.35f) * 70.0f);
+  if (lfRatio  > 1.05f) rawScore -= fminf(60.0f, (lfRatio  - 1.05f) * 40.0f);
+  if (hfRatio  > 0.85f) rawScore -= fminf(65.0f, (hfRatio  - 0.85f) * 90.0f);
+  if (qrsRms   > 0.42f) rawScore -= fminf(75.0f, (qrsRms   - 0.42f) * 140.0f);
+  if (sqaSatCount_ > 0.03f) rawScore -= fminf(75.0f, sqaSatCount_ * 260.0f);
+  if (qrsRms < 0.022f) rawScore -= 70.0f;
+  if (sigRms > 0.85f) rawScore -= fminf(70.0f, (sigRms - 0.85f) * 100.0f);
   if (rawScore < 0.0f) rawScore = 0.0f;
   if (rawScore > 100.0f) rawScore = 100.0f;
 
   // Only extend hold from RAW noise (never from capped score) so recovery is guaranteed
   if (suddenSpike) {
-    motionHoldSamples_ = 375; // 1.5s settle after sudden bump
-  } else if (rawScore < 58.0f) {
-    if (motionHoldSamples_ < 200) motionHoldSamples_ = 200; // 0.8s settle after low-level motion
+    motionHoldSamples_ = 300; // 1.2s settle after sudden bump
+  } else if (rawScore < 65.0f) {
+    if (motionHoldSamples_ < 175) motionHoldSamples_ = 175; // 0.7s settle after ground/motion noise
   } else if (motionHoldSamples_ > 0) {
     motionHoldSamples_--;
   }
 
-  float displayScore = (motionHoldSamples_ > 0 && rawScore > 50.0f) ? 50.0f : rawScore;
+  float displayScore = (motionHoldSamples_ > 0 && rawScore > 55.0f) ? 55.0f : rawScore;
   sqaScore_ = static_cast<uint8_t>(lroundf(displayScore));
-  sqaStatus_ = (rawScore < 58.0f || motionHoldSamples_ > 0) ? SQA_NOISY : SQA_CLEAN;
+  sqaStatus_ = (rawScore < 65.0f || motionHoldSamples_ > 0) ? SQA_NOISY : SQA_CLEAN;
 }
 
 bool EcgDspPipeline::extractSegment(uint32_t startIdx, uint32_t endIdx, float rPeakAmpMv, RrSegmentMsg& outMsg) {
@@ -214,10 +244,9 @@ bool EcgDspPipeline::processSample(uint16_t adc12bit, bool hwLeadOff, float& out
   outFiltMv = filtMv;
   filtRing_[sampleIdx_ & ECG_RING_MASK] = filtMv;
 
-  updateSqa(notched, filtMv, adc12bit, hwLeadOff);
-
   // Pan-Tompkins adaptive R-Peak detector with T-wave slope rejection
   float qrsBp = qrsLpf_.process(qrsHpf_.process(filtMv));
+  updateSqa(rawMv, notched, filtMv, qrsBp, adc12bit, hwLeadOff);
   float deriv = qrsBp - prevQrs_;
   prevQrs_ = qrsBp;
   float sq = deriv * deriv;
