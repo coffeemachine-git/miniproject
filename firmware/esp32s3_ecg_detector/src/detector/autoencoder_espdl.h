@@ -23,10 +23,16 @@ public:
   float getSigma() const { return sigma_; }
   float getTheta() const { return activeTheta_; }
   void  setTheta(float t);
+  void  calibrateBaseline(float mae, float hrBpm);
+  void  resetCalibration();
 
 private:
-  dl::Model* model_       = nullptr;
-  float      mu_          = 0.020f;
-  float      sigma_       = 0.008f;
-  float      activeTheta_ = 0.045f;
+  dl::Model* model_        = nullptr;
+  float      mu_           = 0.022f;
+  float      sigma_        = 0.005f;
+  float      activeTheta_  = 0.042f;
+  bool       userOverride_ = false;
+  int        calCount_     = 0;
+  float      calSum_       = 0.0f;
+  float      calSumSq_     = 0.0f;
 };

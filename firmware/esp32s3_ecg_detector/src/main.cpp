@@ -193,6 +193,9 @@ static void dspAcquisitionTask(void* /*pv*/) {
       gResetDspRequested = false;
       gDsp.init();
       gTriage.init();
+#ifdef USE_ESPDL_MODEL
+      gAutoencoder.resetCalibration();
+#endif
       burstIdx = 0;
     }
 
@@ -209,7 +212,12 @@ static void dspAcquisitionTask(void* /*pv*/) {
       }
 #else
       hwLeadOff = (digitalRead(PIN_LEAD_OFF_PLUS) == HIGH) || (digitalRead(PIN_LEAD_OFF_MINUS) == HIGH);
-      adcVal = static_cast<uint16_t>(analogRead(PIN_ECG_ADC));
+      // 4x SAR ADC oversampling cuts ESP32-S3 thermal & Wi-Fi RF jitter by ~6 dB
+      uint32_t adcSum = static_cast<uint32_t>(analogRead(PIN_ECG_ADC))
+                      + static_cast<uint32_t>(analogRead(PIN_ECG_ADC))
+                      + static_cast<uint32_t>(analogRead(PIN_ECG_ADC))
+                      + static_cast<uint32_t>(analogRead(PIN_ECG_ADC));
+      adcVal = static_cast<uint16_t>((adcSum + 2U) >> 2);
 #endif
     }
 
@@ -268,17 +276,19 @@ static void dspAcquisitionTask(void* /*pv*/) {
     if (++logDivider >= ECG_SAMPLE_RATE_HZ) {
       logDivider = 0;
       Serial.printf(
-        "[miniprojekt] SRC=%s | HR=%.0f BPM | SQA=%u%% | MAE=%.4f | LAT=%.1f ms | TEMP=%.1fC (T%u) | BLE=%s | WIFI=%d | HEAP=%u\n",
+        "[miniprojekt] SRC=%s | HR=%.0f BPM | RR=%u ms | SQA=%u%% | MAE=%.4f/%.4f | RHY=%u TRI=%u | LAT=%.1f ms | TEMP=%.1fC (T%u) | WIFI=%d\n",
         (gInputSource == INPUT_BLE_INJECT) ? "TEST_INJ" : "HW_ADC",
         gTriage.getHrBpm(),
+        gTriage.getLastRrMs(),
         gDsp.getSqaScore(),
         gLastMae,
+        gAutoencoder.getTheta(),
+        static_cast<unsigned>(gTriage.getLastRhythm()),
+        static_cast<unsigned>(gTriage.getLastTriage()),
         static_cast<float>(gLastLatUs) / 1000.0f,
         gChipTempC,
         static_cast<unsigned>(gThermalLevel),
-        gBle.isConnected() ? "Connected" : "Advertising",
-        gWifi.clientCount(),
-        static_cast<unsigned>(esp_get_free_heap_size())
+        gWifi.clientCount()
       );
     }
 #endif
@@ -309,6 +319,9 @@ static void tinyMlInferenceTask(void* /*pv*/) {
         latUs = static_cast<uint16_t>(dt > 65535 ? 65535 : dt);
         gLastMae = mae;
         gLastLatUs = latUs;
+#ifdef USE_ESPDL_MODEL
+        gAutoencoder.calibrateBaseline(mae, gTriage.getHrBpm());
+#endif
       }
 
       gTriage.evaluateBeat(seg, mae, gAutoencoder.getTheta(), latUs, recon300, diagEvent);

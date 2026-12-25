@@ -120,18 +120,18 @@ void AlarmTriageEngine::evaluateBeat(
     if (seg.seg300[i] < tMin) tMin = seg.seg300[i];
     if (seg.seg300[i] > tMax) tMax = seg.seg300[i];
   }
-  bool tInverted  = (baseMean - tMin) > (tMax - baseMean) + 0.08f;
-  bool stElevated = (stMean - baseMean) > 0.12f;
-  bool isWideQrs  = (qrsWideCount >= 14);
-  bool isPremature = (rrCount_ >= 3) && (static_cast<float>(seg.rrMs) < meanRr * 0.80f);
-  bool isIrregular = (rrCount_ >= 5) && (rrCv > 0.14f);
+  bool tInverted   = (baseMean - tMin) > (tMax - baseMean) + 0.14f;
+  bool stElevated  = (stMean - baseMean) > 0.14f;
+  bool isWideQrs   = (qrsWideCount >= 18);
+  bool isPremature = (rrCount_ >= 5) && (static_cast<float>(seg.rrMs) < meanRr * 0.72f);
+  bool isIrregular = (rrCount_ >= 8) && (rrCv > 0.20f);
 
   RhythmClass cls = RHYTHM_NSR;
   if (currentHrBpm_ >= 150.0f && (aeAnomaly || isWideQrs)) {
     cls = RHYTHM_VTACH;
   } else if (currentHrBpm_ <= 49.0f) {
     cls = RHYTHM_BRADY;
-  } else if (isIrregular && !isWideQrs && mae > theta * 0.72f && currentHrBpm_ > 88.0f) {
+  } else if (isIrregular && !isWideQrs && mae > theta * 0.80f && currentHrBpm_ > 85.0f) {
     cls = RHYTHM_AFIB;
   } else if (aeAnomaly && (tInverted || isWideQrs)) {
     bool prev2Ectopic = (classCount_ >= 2) &&

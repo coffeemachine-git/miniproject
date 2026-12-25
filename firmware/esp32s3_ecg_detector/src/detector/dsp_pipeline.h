@@ -38,7 +38,8 @@ private:
 
   BiquadFilter notch50_;
   BiquadFilter hpf05_;
-  BiquadFilter lpf40_;
+  BiquadFilter lpf35a_;
+  BiquadFilter lpf35b_;
   BiquadFilter hfFilter_;
   BiquadFilter lfFilter_;
   BiquadFilter qrsHpf_;
@@ -59,8 +60,10 @@ private:
   bool     inPeak_ = false;
   float    peakVal_ = 0.0f;
   uint32_t peakIdx_ = 0;
+  float    lastRPeakSlope_ = 0.0f;
   int64_t  lastRPeakIdx_ = -1000;
   static constexpr int REFRACTORY_SAMPLES = 60; // 240 ms @ 250 Hz
+  static constexpr int TWAVE_WINDOW_SAMPLES = 90; // 360 ms T-wave slope check window
 
   // SQA state
   float     sqaFiltEnergy_ = 0.0f;

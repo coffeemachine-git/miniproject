@@ -46,7 +46,9 @@ void BiquadFilter::initLowPass(float fs, float fc, float q) {
 void EcgDspPipeline::init() {
   notch50_.initNotch(ECG_SAMPLE_RATE_HZ, 50.0f, 12.0f);
   hpf05_.initHighPass(ECG_SAMPLE_RATE_HZ, 0.5f);
-  lpf40_.initLowPass(ECG_SAMPLE_RATE_HZ, 40.0f);
+  // 4th-order cascaded 35 Hz Butterworth LPF (2x 2nd-order sections) for smooth, low-EMG ECG
+  lpf35a_.initLowPass(ECG_SAMPLE_RATE_HZ, 35.0f, 0.5411961f);
+  lpf35b_.initLowPass(ECG_SAMPLE_RATE_HZ, 35.0f, 1.3065630f);
   hfFilter_.initHighPass(ECG_SAMPLE_RATE_HZ, 38.0f);
   lfFilter_.initLowPass(ECG_SAMPLE_RATE_HZ, 0.6f);
   qrsHpf_.initHighPass(ECG_SAMPLE_RATE_HZ, 5.0f);
@@ -64,6 +66,7 @@ void EcgDspPipeline::init() {
   inPeak_ = false;
   peakVal_ = 0.0f;
   peakIdx_ = 0;
+  lastRPeakSlope_ = 0.0f;
   lastRPeakIdx_ = -1000;
   sqaFiltEnergy_ = 0.05f;
   sqaHfEnergy_ = 0.0f;
@@ -182,15 +185,15 @@ bool EcgDspPipeline::processSample(uint16_t adc12bit, bool hwLeadOff, float& out
   sampleIdx_++;
   float rawMv = (static_cast<float>(adc12bit) - ADC_MID_RAIL) / ADC_LSB_PER_MV;
 
-  // 50 Hz Notch -> 0.5 Hz HPF -> 40 Hz LPF
+  // 50 Hz Notch -> 0.5 Hz HPF -> 4th-order 35 Hz Butterworth LPF
   float notched = notch50_.process(rawMv);
-  float filtMv = lpf40_.process(hpf05_.process(notched));
+  float filtMv = lpf35b_.process(lpf35a_.process(hpf05_.process(notched)));
   outFiltMv = filtMv;
   filtRing_[sampleIdx_ & ECG_RING_MASK] = filtMv;
 
   updateSqa(notched, filtMv, adc12bit, hwLeadOff);
 
-  // Pan-Tompkins adaptive R-Peak detector
+  // Pan-Tompkins adaptive R-Peak detector with T-wave slope rejection
   float qrsBp = qrsLpf_.process(qrsHpf_.process(filtMv));
   float deriv = qrsBp - prevQrs_;
   prevQrs_ = qrsBp;
@@ -202,7 +205,7 @@ bool EcgDspPipeline::processSample(uint16_t adc12bit, bool hwLeadOff, float& out
   mwiIdx_ = (mwiIdx_ + 1) % MWI_LEN;
   float mwi = mwiSum_ / static_cast<float>(MWI_LEN);
 
-  float threshold = npki_ + 0.22f * (spki_ - npki_);
+  float threshold = npki_ + 0.30f * (spki_ - npki_);
   bool segReady = false;
   bool peakPassed = inPeak_ && (mwi < peakVal_ * 0.65f || (sampleIdx_ - peakIdx_) >= 14);
 
@@ -217,26 +220,36 @@ bool EcgDspPipeline::processSample(uint16_t adc12bit, bool hwLeadOff, float& out
     }
   } else if (inPeak_) {
     inPeak_ = false;
-    spki_ = 0.125f * peakVal_ + 0.875f * spki_;
+    int64_t sinceLast = static_cast<int64_t>(peakIdx_) - lastRPeakIdx_;
+    bool isTWave = (lastRPeakIdx_ > 0) &&
+                   (sinceLast < TWAVE_WINDOW_SAMPLES) &&
+                   (peakVal_ < 0.45f * lastRPeakSlope_);
+    if (isTWave) {
+      // Reject tall T-wave so it never creates fake short RR intervals
+      npki_ = 0.125f * peakVal_ + 0.875f * npki_;
+    } else {
+      spki_ = 0.125f * peakVal_ + 0.875f * spki_;
+      lastRPeakSlope_ = (lastRPeakSlope_ > 0.0f) ? (0.7f * lastRPeakSlope_ + 0.3f * peakVal_) : peakVal_;
 
-    uint32_t bestIdx = peakIdx_;
-    float bestAmp = -1e9f;
-    for (uint32_t d = 0; d <= 34; ++d) {
-      if (peakIdx_ < d) break;
-      uint32_t idx = peakIdx_ - d;
-      if (static_cast<int64_t>(idx) <= lastRPeakIdx_) break;
-      float val = filtRing_[idx & ECG_RING_MASK];
-      if (val > bestAmp) {
-        bestAmp = val;
-        bestIdx = idx;
+      uint32_t bestIdx = peakIdx_;
+      float bestAmp = -1e9f;
+      for (uint32_t d = 0; d <= 34; ++d) {
+        if (peakIdx_ < d) break;
+        uint32_t idx = peakIdx_ - d;
+        if (static_cast<int64_t>(idx) <= lastRPeakIdx_) break;
+        float val = filtRing_[idx & ECG_RING_MASK];
+        if (val > bestAmp) {
+          bestAmp = val;
+          bestIdx = idx;
+        }
       }
-    }
 
-    if ((static_cast<int64_t>(bestIdx) - lastRPeakIdx_) >= REFRACTORY_SAMPLES) {
-      if (lastRPeakIdx_ > 0) {
-        segReady = extractSegment(static_cast<uint32_t>(lastRPeakIdx_), bestIdx, bestAmp, outMsg);
+      if ((static_cast<int64_t>(bestIdx) - lastRPeakIdx_) >= REFRACTORY_SAMPLES) {
+        if (lastRPeakIdx_ > 0) {
+          segReady = extractSegment(static_cast<uint32_t>(lastRPeakIdx_), bestIdx, bestAmp, outMsg);
+        }
+        lastRPeakIdx_ = static_cast<int64_t>(bestIdx);
       }
-      lastRPeakIdx_ = static_cast<int64_t>(bestIdx);
     }
   } else {
     npki_ = 0.125f * mwi + 0.875f * npki_;
