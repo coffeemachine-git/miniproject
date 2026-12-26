@@ -418,5 +418,12 @@ void loop() {
     }
   }
 #endif
-  vTaskDelay(pdMS_TO_TICKS(2000));
+  if (gTriage.getLastTriage() != TRIAGE_RETAIN) {
+    digitalWrite(PIN_STATUS_LED, STATUS_LED_ON);
+    vTaskDelay(pdMS_TO_TICKS(120));
+    digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+    vTaskDelay(pdMS_TO_TICKS(1880));
+  } else {
+    vTaskDelay(pdMS_TO_TICKS(2000));
+  }
 }
