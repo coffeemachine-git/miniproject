@@ -27,6 +27,8 @@ export class EcgScopeChart {
     this.totalReceived = 0;
     this.alertLevel = 0; // 0=normal, 2=defer, 3=retain
     this.sqaStatus = 0;
+    this.dispMin = -0.9;
+    this.dispMax = 1.3;
   }
 
   pushSamples(arrMv) {
@@ -80,8 +82,21 @@ export class EcgScopeChart {
     }
     ctx.stroke();
 
-    const midY = h * 0.58;
-    const mvScale = h * 0.30;
+    // Smooth auto-ranging so tall precordial R-peaks never flat-top on the canvas
+    let curMin = -0.7;
+    let curMax = 1.1;
+    for (let i = 0; i < this.bufferLen; i += 2) {
+      const v = this.samples[i];
+      if (v < curMin) curMin = v;
+      if (v > curMax) curMax = v;
+    }
+    curMin = Math.max(-3.6, curMin - 0.18);
+    curMax = Math.min(3.6, curMax + 0.18);
+    this.dispMin += (curMin < this.dispMin ? 0.25 : 0.04) * (curMin - this.dispMin);
+    this.dispMax += (curMax > this.dispMax ? 0.25 : 0.04) * (curMax - this.dispMax);
+    const span = Math.max(1.6, this.dispMax - this.dispMin);
+    const padY = 10;
+    const plotH = h - padY * 2;
 
     let strokeColor = '#FF2D55';
     if (this.sqaStatus === 2 || this.sqaStatus === 1) {
@@ -104,7 +119,8 @@ export class EcgScopeChart {
       const idx = (this.writeIdx + i) % this.bufferLen;
       const mv = this.samples[idx];
       const x = i * stepX;
-      const y = Math.max(4, Math.min(h - 4, midY - mv * mvScale));
+      const norm = (mv - this.dispMin) / span;
+      const y = Math.max(4, Math.min(h - 4, padY + (1 - norm) * plotH));
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }

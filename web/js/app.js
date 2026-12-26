@@ -3,7 +3,7 @@
  */
 
 import { CardioTransport } from './transport.js?v=4';
-import { EcgScopeChart, AutoencoderChart } from './charts.js?v=4';
+import { EcgScopeChart, AutoencoderChart } from './charts.js?v=5';
 import {
   encodePowerModeCmd,
   encodeThetaCmd,
