@@ -5,12 +5,12 @@
 // ESP32-S3 2-Lead Wearable Chest Patch Hardware Pinout (AD8232 / MAX30003 AFE)
 // ============================================================================
 #ifdef BOARD_XIAO_ESP32S3
-// Seeed Studio XIAO ESP32S3 / XIAO ESP32S3 Plus (all ADC1, neat left-side row D0-D4)
-static constexpr int PIN_ECG_ADC        = 1;   // D0 (GPIO 1, ADC1_CH0): AD8232 OUTPUT
-static constexpr int PIN_LEAD_OFF_PLUS  = 2;   // D1 (GPIO 2): AD8232 LO+
-static constexpr int PIN_LEAD_OFF_MINUS = 3;   // D2 (GPIO 3): AD8232 LO-
-static constexpr int PIN_AFE_SDN        = 4;   // D3 (GPIO 4): AD8232 SDN (active-low shutdown)
-static constexpr int PIN_BATTERY_ADC    = 5;   // D4 (GPIO 5, ADC1_CH4): Optional 1:2 Li-Po divider
+// Seeed Studio XIAO ESP32S3 / XIAO ESP32S3 Plus (all on right-side row: GND, 3V3, D10, D9, D8, D7)
+static constexpr int PIN_ECG_ADC        = 9;   // D10 (GPIO 9, ADC1_CH8): AD8232 OUTPUT
+static constexpr int PIN_LEAD_OFF_PLUS  = 8;   // D9  (GPIO 8): AD8232 LO+
+static constexpr int PIN_LEAD_OFF_MINUS = 7;   // D8  (GPIO 7): AD8232 LO-
+static constexpr int PIN_AFE_SDN        = 44;  // D7  (GPIO 44): AD8232 SDN (optional active-low shutdown)
+static constexpr int PIN_BATTERY_ADC    = -1;  // No external battery voltage divider wired
 static constexpr int PIN_STATUS_LED     = 21;  // XIAO ESP32S3 built-in user LED (active LOW)
 static constexpr int STATUS_LED_ON      = 0;
 static constexpr int STATUS_LED_OFF     = 1;
