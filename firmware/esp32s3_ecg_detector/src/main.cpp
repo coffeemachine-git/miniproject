@@ -110,6 +110,8 @@ static void bleInjPop(uint16_t& adcOut, bool& leadOffOut) {
 
 static uint8_t readBatteryPercent() {
   int raw = analogRead(PIN_BATTERY_ADC);
+  // If no 1:2 divider is wired (pin pulled low / < 0.8V), report 100% fallback cleanly
+  if (raw < 1000) return 100;
   // 1:2 voltage divider on 3.7V Li-Po (3.3V empty -> 4.2V full)
   float vBat = (static_cast<float>(raw) / 4095.0f) * 3.3f * 2.0f;
   float pct = (vBat - 3.3f) / (4.2f - 3.3f) * 100.0f;
