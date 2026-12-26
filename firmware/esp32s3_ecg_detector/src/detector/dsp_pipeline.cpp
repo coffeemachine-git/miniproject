@@ -70,12 +70,13 @@ void EcgDspPipeline::init() {
   lastRPeakIdx_ = -1000;
   sqaFiltEnergy_ = 0.05f;
   sqaQrsEnergy_  = 0.02f;
+  sqaBaseQrs_    = 0.25f;
+  sqaQrsPeak_    = 0.80f;
   sqaHumEnergy_  = 0.0f;
   sqaHfEnergy_   = 0.0f;
   sqaLfEnergy_   = 0.0f;
   sqaDcMean_     = 0.0f;
   sqaSatCount_   = 0.0f;
-  prevFiltMv_    = 0.0f;
   lastHumRatio_  = 0.0f;
   lastLfRatio_   = 0.0f;
   lastHfRatio_   = 0.0f;
@@ -87,7 +88,7 @@ void EcgDspPipeline::init() {
 }
 
 void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float qrsBp, uint16_t adc12bit, bool hwLeadOff) {
-  // 50 Hz mains hum removed by notch (surges immediately when ground/RLD moves)
+  // 50 Hz mains hum removed by notch (surges when ground/RLD moves)
   float hum = rawMv - notchedMv;
   // Remove static DC offset before low-frequency (0.2-2.2 Hz) motion sway filter
   sqaDcMean_ += 0.002f * (notchedMv - sqaDcMean_);
@@ -114,15 +115,18 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
   sqaHfEnergy_   = (1.0f - aHf)   * sqaHfEnergy_   + aHf   * hfE;
   sqaLfEnergy_   = (1.0f - aLf)   * sqaLfEnergy_   + aLf   * lfE;
 
-  float slewMv = fabsf(filtMv - prevFiltMv_);
-  prevFiltMv_ = filtMv;
+  // Peak envelope of 5-18 Hz QRS band (half-life ~1.1s) for scale-invariant crest factor
+  float absQrs = fabsf(qrsBp);
+  if (absQrs > sqaQrsPeak_) {
+    sqaQrsPeak_ = absQrs;
+  } else {
+    sqaQrsPeak_ *= 0.9975f;
+  }
 
-  bool suddenSpike = (adc12bit <= 40 || adc12bit >= 4055 ||
-                      fabsf(acNotched) > 2.0f ||
-                      fabsf(filtMv) > 1.90f ||
-                      slewMv > 0.65f);
-  float aSat = suddenSpike ? (1.0f / 15.0f) : (1.0f / 180.0f);
-  sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (suddenSpike ? 1.0f : 0.0f);
+  // Only treat true ADC rail clipping as hardware saturation (never punish tall clean R-peaks)
+  bool railClip = (adc12bit <= 15 || adc12bit >= 4080);
+  float aSat = railClip ? (1.0f / 12.0f) : (1.0f / 180.0f);
+  sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (railClip ? 1.0f : 0.0f);
 
   if (hwLeadOff) {
     leadOffSamples_ = (leadOffSamples_ < 250) ? leadOffSamples_ + 2 : 250;
@@ -137,40 +141,48 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
     return;
   }
 
-  float sigRms = sqrtf(sqaFiltEnergy_ > 1e-6f ? sqaFiltEnergy_ : 1e-6f);
   float qrsRms = sqrtf(sqaQrsEnergy_  > 1e-6f ? sqaQrsEnergy_  : 1e-6f);
   float humRms = sqrtf(sqaHumEnergy_  > 0.0f  ? sqaHumEnergy_  : 0.0f);
   float hfRms  = sqrtf(sqaHfEnergy_   > 0.0f  ? sqaHfEnergy_   : 0.0f);
   float lfRms  = sqrtf(sqaLfEnergy_   > 0.0f  ? sqaLfEnergy_   : 0.0f);
 
-  // Use 5-18 Hz QRS RMS as reference so low-frequency ground sway cannot inflate the denominator
+  // Scale-invariant noise ratios referenced to 5-18 Hz QRS RMS
   float qrsDenom = qrsRms > 0.05f ? qrsRms : 0.05f;
   float humRatio = humRms / qrsDenom;
   float hfRatio  = hfRms  / qrsDenom;
   float lfRatio  = lfRms  / qrsDenom;
+  float crest    = sqaQrsPeak_ / qrsDenom;
+
+  // Self-adapting personal QRS amplitude baseline (fast warmup in first 3s, slow drift after)
+  if (sampleIdx_ < 750) {
+    sqaBaseQrs_ += 0.015f * (qrsRms - sqaBaseQrs_);
+  } else if (sqaStatus_ == SQA_CLEAN || qrsRms < sqaBaseQrs_) {
+    sqaBaseQrs_ += 0.0012f * (qrsRms - sqaBaseQrs_);
+  }
+  float burstRatio = qrsRms / (sqaBaseQrs_ > 0.08f ? sqaBaseQrs_ : 0.08f);
 
   lastHumRatio_ = humRatio;
   lastLfRatio_  = lfRatio;
   lastHfRatio_  = hfRatio;
   lastQrsRms_   = qrsRms;
 
-  // Proportional SQA: catches 50Hz ground hum, 0.2-2.2Hz sway, excess in-band motion energy, EMG, and spikes
+  // Scale-invariant SQA: works identically for low-amplitude limb leads AND high-amplitude precordial leads
   float rawScore = 100.0f;
-  if (humRatio > 0.35f) rawScore -= fminf(65.0f, (humRatio - 0.35f) * 70.0f);
-  if (lfRatio  > 1.05f) rawScore -= fminf(60.0f, (lfRatio  - 1.05f) * 40.0f);
-  if (hfRatio  > 0.85f) rawScore -= fminf(65.0f, (hfRatio  - 0.85f) * 90.0f);
-  if (qrsRms   > 0.42f) rawScore -= fminf(75.0f, (qrsRms   - 0.42f) * 140.0f);
-  if (sqaSatCount_ > 0.03f) rawScore -= fminf(75.0f, sqaSatCount_ * 260.0f);
-  if (qrsRms < 0.022f) rawScore -= 70.0f;
-  if (sigRms > 0.85f) rawScore -= fminf(70.0f, (sigRms - 0.85f) * 100.0f);
+  if (humRatio > 0.35f)     rawScore -= fminf(65.0f, (humRatio - 0.35f) * 70.0f);
+  if (lfRatio  > 1.15f)     rawScore -= fminf(60.0f, (lfRatio  - 1.15f) * 40.0f);
+  if (hfRatio  > 0.85f)     rawScore -= fminf(65.0f, (hfRatio  - 0.85f) * 90.0f);
+  if (crest    < 2.20f)     rawScore -= fminf(65.0f, (2.20f - crest)    * 65.0f);
+  if (burstRatio > 2.40f)   rawScore -= fminf(65.0f, (burstRatio - 2.40f) * 45.0f);
+  if (sqaSatCount_ > 0.02f) rawScore -= fminf(75.0f, sqaSatCount_ * 260.0f);
+  if (qrsRms < 0.020f)      rawScore -= 70.0f;
   if (rawScore < 0.0f) rawScore = 0.0f;
   if (rawScore > 100.0f) rawScore = 100.0f;
 
   // Only extend hold from RAW noise (never from capped score) so recovery is guaranteed
-  if (suddenSpike) {
-    motionHoldSamples_ = 300; // 1.2s settle after sudden bump
+  if (railClip || burstRatio > 3.0f) {
+    motionHoldSamples_ = 300; // 1.2s settle after rail clip or sudden motion burst
   } else if (rawScore < 65.0f) {
-    if (motionHoldSamples_ < 175) motionHoldSamples_ = 175; // 0.7s settle after ground/motion noise
+    if (motionHoldSamples_ < 175) motionHoldSamples_ = 175; // 0.7s settle after motion/hum noise
   } else if (motionHoldSamples_ > 0) {
     motionHoldSamples_--;
   }
@@ -214,23 +226,20 @@ bool EcgDspPipeline::extractSegment(uint32_t startIdx, uint32_t endIdx, float rP
     outMsg.seg300[i] = (outMsg.seg300[i] - minV) * invSpan;
   }
 
-  // Per-segment spike/artifact check
-  float segMaxAbs = 0.0f;
+  // Scale-invariant per-segment roughness check (normalized by beat span, never raw amplitude)
   float segDiffSum = 0.0f;
   float prevV = filtRing_[startIdx & ECG_RING_MASK];
   for (uint32_t k = startIdx; k <= endIdx; ++k) {
     float fv = filtRing_[k & ECG_RING_MASK];
-    float av = fabsf(fv);
-    if (av > segMaxAbs) segMaxAbs = av;
     segDiffSum += fabsf(fv - prevV);
     prevV = fv;
   }
   float segMeanDiff = segDiffSum / static_cast<float>(rrSamples);
+  float normRoughness = segMeanDiff / span;
   float instHr = 60000.0f / static_cast<float>(outMsg.rrMs > 1 ? outMsg.rrMs : 1);
   outMsg.segmentCorrupted = (motionHoldSamples_ > 0) ||
-                            (segMaxAbs > 1.95f) ||
-                            (span > 2.60f) ||
-                            (segMeanDiff > 0.24f && instHr < 145.0f);
+                            (sqaStatus_ != SQA_CLEAN) ||
+                            (normRoughness > 0.14f && instHr < 145.0f);
   return true;
 }
 
