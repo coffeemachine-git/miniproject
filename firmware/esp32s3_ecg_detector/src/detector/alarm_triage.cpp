@@ -98,24 +98,28 @@ void AlarmTriageEngine::evaluateBeat(
   currentHrBpm_ = 60000.0f / static_cast<float>(medRr);
   outEvent.hrBpmX10 = static_cast<uint16_t>(lroundf(currentHrBpm_ * 10.0f));
 
-  // HRV RMSSD & RR CV
+  // HRV RMSSD & recent 8-beat RR CV + beat-to-beat irregularity count
+  int winN = (rrCount_ < 8) ? rrCount_ : 8;
+  int winStart = rrCount_ - winN;
   float meanRr = 0.0f;
-  for (int i = 0; i < rrCount_; ++i) meanRr += static_cast<float>(rrHist_[i]);
-  meanRr /= static_cast<float>(rrCount_);
+  for (int i = winStart; i < rrCount_; ++i) meanRr += static_cast<float>(rrHist_[i]);
+  meanRr /= static_cast<float>(winN);
 
   float rrVar = 0.0f;
   float rmssdSum = 0.0f;
-  for (int i = 0; i < rrCount_; ++i) {
+  int irregPairs = 0;
+  for (int i = winStart; i < rrCount_; ++i) {
     float diff = static_cast<float>(rrHist_[i]) - meanRr;
     rrVar += diff * diff;
-    if (i > 0) {
+    if (i > winStart) {
       float d = static_cast<float>(rrHist_[i]) - static_cast<float>(rrHist_[i - 1]);
       rmssdSum += d * d;
+      if (fabsf(d) > meanRr * 0.12f) irregPairs++;
     }
   }
-  float rrCv = sqrtf(rrVar / static_cast<float>(rrCount_)) / fmaxf(1.0f, meanRr);
-  if (rrCount_ > 1) {
-    hrvRmssdMs_ = static_cast<uint16_t>(lroundf(sqrtf(rmssdSum / static_cast<float>(rrCount_ - 1))));
+  float rrCv = sqrtf(rrVar / static_cast<float>(winN)) / fmaxf(1.0f, meanRr);
+  if (winN > 1) {
+    hrvRmssdMs_ = static_cast<uint16_t>(lroundf(sqrtf(rmssdSum / static_cast<float>(winN - 1))));
   }
 
   // Morphological & Temporal feature extraction
@@ -125,8 +129,8 @@ void AlarmTriageEngine::evaluateBeat(
   for (int i = 270; i < 300; ++i) if (seg.seg300[i] > 0.55f) qrsWideCount++;
 
   float stMean = 0.0f;
-  for (int i = 34; i < 62; ++i) stMean += seg.seg300[i];
-  stMean /= 28.0f;
+  for (int i = 30; i < 65; ++i) stMean += seg.seg300[i];
+  stMean /= 35.0f;
 
   float baseMean = 0.0f;
   for (int i = 155; i < 205; ++i) baseMean += seg.seg300[i];
@@ -138,18 +142,21 @@ void AlarmTriageEngine::evaluateBeat(
     if (seg.seg300[i] > tMax) tMax = seg.seg300[i];
   }
   bool tInverted   = (baseMean - tMin) > (tMax - baseMean) + 0.14f;
-  bool stElevated  = (stMean - baseMean) > 0.14f;
+  bool stElevated  = (stMean - baseMean) > 0.095f;
   bool isWideQrs   = (qrsWideCount >= 18);
-  bool isPremature = (rrCount_ >= 5) && (static_cast<float>(seg.rrMs) < meanRr * 0.72f);
-  bool isIrregular = (rrCount_ >= 8) && (rrCv > 0.20f);
+  bool isPremature = (rrCount_ >= 4) && (static_cast<float>(seg.rrMs) < meanRr * 0.84f);
+  // True AFib has persistent beat-to-beat irregularity (>=3 jumps >12%), not a single HR step change
+  bool isIrregular = (winN >= 6) && (rrCv > 0.16f) && (irregPairs >= 3);
 
   RhythmClass cls = RHYTHM_NSR;
   if (currentHrBpm_ >= 150.0f && (aeAnomaly || isWideQrs)) {
     cls = RHYTHM_VTACH;
   } else if (currentHrBpm_ <= 49.0f) {
     cls = RHYTHM_BRADY;
-  } else if (isIrregular && !isWideQrs && mae > theta * 0.80f && currentHrBpm_ > 85.0f) {
+  } else if (isIrregular && !isWideQrs && mae > theta * 0.75f && currentHrBpm_ > 85.0f) {
     cls = RHYTHM_AFIB;
+  } else if (stElevated && !tInverted && (aeAnomaly || mae > theta * 0.75f)) {
+    cls = RHYTHM_ST_DEV;
   } else if (aeAnomaly && (tInverted || isWideQrs)) {
     bool prev2Ectopic = (classCount_ >= 2) &&
       (classHist_[classCount_ - 2] == RHYTHM_PVC || classHist_[classCount_ - 2] == RHYTHM_BIGEMINY);
@@ -159,8 +166,6 @@ void AlarmTriageEngine::evaluateBeat(
     } else {
       cls = RHYTHM_LBBB;
     }
-  } else if (aeAnomaly && stElevated) {
-    cls = RHYTHM_ST_DEV;
   } else if (currentHrBpm_ >= 122.0f) {
     cls = RHYTHM_TACHY;
   } else if (isPremature && !isWideQrs) {

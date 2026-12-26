@@ -179,19 +179,21 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
   lastQrsRms_   = qrsRms;
 
   // Scale-invariant SQA: works identically for low-amplitude limb leads AND high-amplitude precordial leads
+  // Only apply crest/burst penalties when spectral noise is also present, so clean VTACH is never called Noise
+  bool hasNoiseFloor = (humRatio > 0.18f || lfRatio > 0.85f || hfRatio > 0.30f);
   float rawScore = 100.0f;
   if (humRatio > 0.35f)     rawScore -= fminf(65.0f, (humRatio - 0.35f) * 70.0f);
   if (lfRatio  > 1.15f)     rawScore -= fminf(60.0f, (lfRatio  - 1.15f) * 40.0f);
   if (hfRatio  > 0.85f)     rawScore -= fminf(65.0f, (hfRatio  - 0.85f) * 90.0f);
-  if (crest    < 1.85f)     rawScore -= fminf(65.0f, (1.85f - crest)    * 75.0f);
-  if (burstRatio > 2.40f)   rawScore -= fminf(65.0f, (burstRatio - 2.40f) * 45.0f);
+  if (hasNoiseFloor && crest < 1.85f)    rawScore -= fminf(65.0f, (1.85f - crest) * 75.0f);
+  if (hasNoiseFloor && burstRatio > 2.40f) rawScore -= fminf(65.0f, (burstRatio - 2.40f) * 45.0f);
   if (sqaSatCount_ > 0.12f) rawScore -= fminf(75.0f, (sqaSatCount_ - 0.12f) * 260.0f);
   if (qrsRms < 0.020f)      rawScore -= 70.0f;
   if (rawScore < 0.0f) rawScore = 0.0f;
   if (rawScore > 100.0f) rawScore = 100.0f;
 
   // Only extend hold from RAW noise (never from capped score) so recovery is guaranteed
-  if (railClip || burstRatio > 3.0f) {
+  if (railClip || (hasNoiseFloor && burstRatio > 3.0f)) {
     motionHoldSamples_ = 300; // 1.2s settle after rail clip or sudden motion burst
   } else if (rawScore < 65.0f) {
     if (motionHoldSamples_ < 175) motionHoldSamples_ = 175; // 0.7s settle after motion/hum noise
