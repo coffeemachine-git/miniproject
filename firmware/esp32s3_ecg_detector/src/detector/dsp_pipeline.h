@@ -86,6 +86,7 @@ private:
   float     lastHfRatio_   = 0.0f;
   float     lastQrsRms_    = 0.0f;
   int       leadOffSamples_    = 0;
+  int       railClipStreak_    = 0;
   int       motionHoldSamples_ = 0;
   SqaStatus sqaStatus_ = SQA_CLEAN;
   uint8_t   sqaScore_  = 98;

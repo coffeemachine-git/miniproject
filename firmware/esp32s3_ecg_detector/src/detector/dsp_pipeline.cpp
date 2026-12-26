@@ -82,6 +82,7 @@ void EcgDspPipeline::init() {
   lastHfRatio_   = 0.0f;
   lastQrsRms_    = 0.0f;
   leadOffSamples_ = 0;
+  railClipStreak_ = 0;
   motionHoldSamples_ = 0;
   sqaStatus_ = SQA_CLEAN;
   sqaScore_ = 98;
@@ -123,8 +124,15 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
     sqaQrsPeak_ *= 0.9975f;
   }
 
-  // Only treat true ADC rail clipping as hardware saturation (never punish tall clean R-peaks)
-  bool railClip = (adc12bit <= 15 || adc12bit >= 4080);
+  // Only treat SUSTAINED ADC rail pinning (>=12 samples / 48 ms) as clipping,
+  // never a 1-5 sample tall precordial R-peak tip touching 3.3V!
+  bool atRail = (adc12bit <= 10 || adc12bit >= 4085);
+  if (atRail) {
+    if (railClipStreak_ < 100) railClipStreak_++;
+  } else {
+    railClipStreak_ = 0;
+  }
+  bool railClip = (railClipStreak_ >= 12);
   float aSat = railClip ? (1.0f / 12.0f) : (1.0f / 180.0f);
   sqaSatCount_ = (1.0f - aSat) * sqaSatCount_ + aSat * (railClip ? 1.0f : 0.0f);
 
@@ -136,6 +144,7 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
 
   if (leadOffSamples_ > 40 || (hwLeadOff && sqaSatCount_ > 0.25f)) {
     motionHoldSamples_ = 250;
+    sqaBaseQrs_ = 0.0f; // Re-lock amplitude baseline when electrodes re-attach
     sqaStatus_ = SQA_LEAD_OFF;
     sqaScore_ = 0;
     return;
@@ -153,11 +162,14 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
   float lfRatio  = lfRms  / qrsDenom;
   float crest    = sqaQrsPeak_ / qrsDenom;
 
-  // Self-adapting personal QRS amplitude baseline (fast warmup in first 3s, slow drift after)
-  if (sampleIdx_ < 750) {
-    sqaBaseQrs_ += 0.015f * (qrsRms - sqaBaseQrs_);
-  } else if (sqaStatus_ == SQA_CLEAN || qrsRms < sqaBaseQrs_) {
-    sqaBaseQrs_ += 0.0012f * (qrsRms - sqaBaseQrs_);
+  // Self-adapting personal QRS amplitude baseline (never gated on sqaStatus_ so it cannot latch)
+  bool spectrallyClean = (humRatio < 0.35f && lfRatio < 1.15f && hfRatio < 0.85f && !railClip);
+  if (sqaBaseQrs_ <= 0.01f) {
+    sqaBaseQrs_ = qrsRms;
+  } else if (spectrallyClean) {
+    sqaBaseQrs_ += 0.004f * (qrsRms - sqaBaseQrs_);
+  } else if (qrsRms < sqaBaseQrs_) {
+    sqaBaseQrs_ += 0.002f * (qrsRms - sqaBaseQrs_);
   }
   float burstRatio = qrsRms / (sqaBaseQrs_ > 0.08f ? sqaBaseQrs_ : 0.08f);
 
@@ -171,9 +183,9 @@ void EcgDspPipeline::updateSqa(float rawMv, float notchedMv, float filtMv, float
   if (humRatio > 0.35f)     rawScore -= fminf(65.0f, (humRatio - 0.35f) * 70.0f);
   if (lfRatio  > 1.15f)     rawScore -= fminf(60.0f, (lfRatio  - 1.15f) * 40.0f);
   if (hfRatio  > 0.85f)     rawScore -= fminf(65.0f, (hfRatio  - 0.85f) * 90.0f);
-  if (crest    < 2.20f)     rawScore -= fminf(65.0f, (2.20f - crest)    * 65.0f);
+  if (crest    < 1.85f)     rawScore -= fminf(65.0f, (1.85f - crest)    * 75.0f);
   if (burstRatio > 2.40f)   rawScore -= fminf(65.0f, (burstRatio - 2.40f) * 45.0f);
-  if (sqaSatCount_ > 0.02f) rawScore -= fminf(75.0f, sqaSatCount_ * 260.0f);
+  if (sqaSatCount_ > 0.12f) rawScore -= fminf(75.0f, (sqaSatCount_ - 0.12f) * 260.0f);
   if (qrsRms < 0.020f)      rawScore -= 70.0f;
   if (rawScore < 0.0f) rawScore = 0.0f;
   if (rawScore > 100.0f) rawScore = 100.0f;
