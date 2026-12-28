@@ -9,7 +9,7 @@
 static constexpr int PIN_ECG_ADC        = 9;   // D10 (GPIO 9, ADC1_CH8): AD8232 OUTPUT
 static constexpr int PIN_LEAD_OFF_MINUS = 8;   // D9  (GPIO 8): AD8232 LO-
 static constexpr int PIN_LEAD_OFF_PLUS  = 7;   // D8  (GPIO 7): AD8232 LO+
-static constexpr int PIN_AFE_SDN        = -1;  // AD8232 SDN not connected to a GPIO
+static constexpr int PIN_AFE_SDN        = 1;   // D0  (GPIO 1): AD8232 SDN enable (HIGH = on, LOW = sleep)
 static constexpr int PIN_BATTERY_ADC    = -1;  // No external battery voltage divider wired
 static constexpr int PIN_STATUS_LED     = 21;  // XIAO ESP32S3 built-in user LED (active LOW)
 static constexpr int STATUS_LED_ON      = 0;
