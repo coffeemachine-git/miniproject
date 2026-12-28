@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#FFFFFF" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <title>Heart Monitor</title>
-  <link rel="stylesheet" href="/css/mobile.css?v=4" />
+  <link rel="stylesheet" href="/css/mobile.css?v=6" />
 </head>
 <body>
   <div class="app-shell">
@@ -29,18 +29,20 @@
       </div>
     </header>
 
-    <div id="criticalBanner" class="alert-banner critical">
-      <div class="alert-text">
-        <strong id="criticalTitle">Alert</strong>
-        <span id="criticalSub"></span>
+    <div class="alert-stack">
+      <div id="criticalBanner" class="alert-banner critical">
+        <div class="alert-text">
+          <strong id="criticalTitle">Alert</strong>
+          <span id="criticalSub"></span>
+        </div>
+        <button id="ackCriticalBtn" class="btn sm danger">OK</button>
       </div>
-      <button id="ackCriticalBtn" class="btn sm danger">OK</button>
-    </div>
 
-    <div id="adhesionBanner" class="alert-banner warning">
-      <div class="alert-text">
-        <strong>Check Sensor</strong>
-        <span id="adhesionSub">Sensor loose</span>
+      <div id="adhesionBanner" class="alert-banner warning">
+        <div class="alert-text">
+          <strong>Check Sensor</strong>
+          <span id="adhesionSub">Sensor loose</span>
+        </div>
       </div>
     </div>
 
