@@ -8,6 +8,10 @@
 
 #include <Arduino.h>
 #include <esp_timer.h>
+#include <esp_sleep.h>
+#include <esp_wifi.h>
+#include <driver/gpio.h>
+#include <driver/rtc_io.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -43,6 +47,8 @@ static volatile uint16_t  gLastLatUs     = 9000;
 static volatile uint16_t  gLastRpaUv     = 1000;
 static volatile float     gChipTempC     = 0.0f;
 static volatile uint8_t   gThermalLevel  = 0; // 0=normal, 1=throttle (>=80C), 2=cutoff (>=90C)
+static constexpr uint32_t INACTIVITY_SLEEP_MS = 300000UL; // 5 minutes of AD8232 inactivity
+static volatile uint32_t  gLastActiveMs  = 0;
 
 #ifdef USE_WIFI_WEB_SERVER
 static temperature_sensor_handle_t gTempSensor = nullptr;
@@ -234,6 +240,10 @@ static void dspAcquisitionTask(void* /*pv*/) {
       xQueueSend(gSegmentQueue, &segMsg, 0);
     }
 
+    if (gInputSource == INPUT_BLE_INJECT || gDsp.getSqaStatus() == SQA_CLEAN || segReady) {
+      gLastActiveMs = millis();
+    }
+
     // Buffer filtered ECG burst for BLE Live Stream mode
     if (burstIdx == 0) burstStartSample = gDsp.getSampleIdx();
     int32_t uv = lroundf(filtMv * 1000.0f);
@@ -353,8 +363,32 @@ static void tinyMlInferenceTask(void* /*pv*/) {
   }
 }
 
+static void enterUltraLowPowerSleep() {
+  Serial.println("[POWER] 5 min AD8232 inactivity -> entering deep sleep (press B or R button to wake)");
+  Serial.flush();
+
+  digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+  // Shut down AD8232 analog front-end and hold SDN LOW during deep sleep
+  digitalWrite(PIN_AFE_SDN, LOW);
+  gpio_hold_en(static_cast<gpio_num_t>(PIN_AFE_SDN));
+  gpio_deep_sleep_hold_en();
+
+  esp_wifi_stop();
+
+  // Wake on built-in Boot button (GPIO 0, active LOW); Reset button (R) also wakes natively
+  rtc_gpio_pullup_en(GPIO_NUM_0);
+  rtc_gpio_pulldown_dis(GPIO_NUM_0);
+  esp_sleep_enable_ext0_wakeup(GPIO_NUM_0, 0);
+
+  vTaskDelay(pdMS_TO_TICKS(50));
+  esp_deep_sleep_start();
+}
+
 void setup() {
   Serial.begin(115200);
+  gpio_deep_sleep_hold_dis();
+  gpio_hold_dis(static_cast<gpio_num_t>(PIN_AFE_SDN));
+
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
   (void)analogRead(PIN_ECG_ADC); // Initialize ADC1 channel with 11 dB (0-3.3V) range
@@ -365,6 +399,7 @@ void setup() {
   digitalWrite(PIN_AFE_SDN, HIGH); // Enable AD8232 / MAX30003 AFE
   pinMode(PIN_STATUS_LED, OUTPUT);
   digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+  gLastActiveMs = millis();
 
   gDsp.init();
   gAutoencoder.init();
@@ -421,6 +456,11 @@ void loop() {
     }
   }
 #endif
+  // Auto ultra-low-power deep sleep after 5 minutes of AD8232 inactivity
+  if (gInputSource == INPUT_HW_ADC && (millis() - gLastActiveMs) >= INACTIVITY_SLEEP_MS) {
+    enterUltraLowPowerSleep();
+  }
+
   if (gTriage.getLastTriage() != TRIAGE_RETAIN) {
     digitalWrite(PIN_STATUS_LED, STATUS_LED_ON);
     vTaskDelay(pdMS_TO_TICKS(120));
