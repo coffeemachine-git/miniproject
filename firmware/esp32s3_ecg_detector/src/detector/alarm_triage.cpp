@@ -145,15 +145,29 @@ void AlarmTriageEngine::evaluateBeat(
   bool stElevated     = (stMean - baseMean) > 0.095f;
   bool isWideQrs      = (qrsWideCount >= 16);
   bool isPrematurePvc = (winN >= 4) && (static_cast<float>(seg.rrMs) < meanRr * 0.85f);
-  bool isPrematureApb = (winN >= 5) && (static_cast<float>(seg.rrMs) < meanRr * 0.76f);
-  // True AFib has persistent beat-to-beat irregularity (>=3 jumps >12%), not a single HR step change
-  bool isIrregular = (winN >= 6) && (rrCv > 0.16f) && (irregPairs >= 3);
+  bool isPrematureApb = (winN >= 4) && (static_cast<float>(seg.rrMs) < meanRr * 0.82f);
+
+  // Detect alternating short-long-short bigeminy RR pattern
+  bool altBigeminyRr = false;
+  if (rrCount_ >= 4) {
+    float r0 = static_cast<float>(rrHist_[rrCount_ - 1]);
+    float r1 = static_cast<float>(rrHist_[rrCount_ - 2]);
+    float r2 = static_cast<float>(rrHist_[rrCount_ - 3]);
+    altBigeminyRr = (r0 < meanRr * 0.85f && r1 > meanRr * 1.10f && r2 < meanRr * 0.88f) ||
+                    (r0 > meanRr * 1.10f && r1 < meanRr * 0.85f && r2 > meanRr * 1.10f);
+  }
+  // True AFib has persistent beat-to-beat irregularity (>=3 jumps >12%) without bigeminy alternation
+  bool isIrregular = (winN >= 6) && (rrCv > 0.16f) && (irregPairs >= 3) && !altBigeminyRr;
 
   RhythmClass cls = RHYTHM_NSR;
-  if (currentHrBpm_ >= 150.0f && (aeAnomaly || isWideQrs)) {
+  if ((currentHrBpm_ >= 150.0f && isWideQrs) || (currentHrBpm_ >= 175.0f && aeAnomaly)) {
     cls = RHYTHM_VTACH;
   } else if (currentHrBpm_ <= 49.0f) {
     cls = RHYTHM_BRADY;
+  } else if (currentHrBpm_ >= 122.0f && !isIrregular) {
+    cls = RHYTHM_TACHY;
+  } else if (altBigeminyRr && (aeAnomaly || isWideQrs || tInverted)) {
+    cls = RHYTHM_BIGEMINY;
   } else if (isIrregular && !isWideQrs && mae > theta * 0.75f && currentHrBpm_ > 60.0f) {
     cls = RHYTHM_AFIB;
   } else if (stElevated && !tInverted && (aeAnomaly || mae > theta * 0.75f)) {
@@ -162,14 +176,14 @@ void AlarmTriageEngine::evaluateBeat(
     bool prev2Ectopic = (classCount_ >= 2) &&
       (classHist_[classCount_ - 2] == RHYTHM_PVC || classHist_[classCount_ - 2] == RHYTHM_BIGEMINY);
     bool prev1Normal = (classCount_ >= 1) && (classHist_[classCount_ - 1] == RHYTHM_NSR);
-    if (isPrematurePvc || prev2Ectopic) {
-      cls = (prev1Normal && prev2Ectopic) ? RHYTHM_BIGEMINY : RHYTHM_PVC;
+    if (prev1Normal && prev2Ectopic) {
+      cls = RHYTHM_BIGEMINY;
+    } else if (isPrematurePvc) {
+      cls = RHYTHM_PVC;
     } else {
       cls = RHYTHM_LBBB;
     }
-  } else if (currentHrBpm_ >= 122.0f) {
-    cls = RHYTHM_TACHY;
-  } else if (isPrematureApb && !isWideQrs) {
+  } else if (isPrematureApb && !isWideQrs && !tInverted) {
     cls = RHYTHM_APB;
   } else if (aeAnomaly) {
     cls = RHYTHM_PVC;

@@ -298,7 +298,7 @@ bool EcgDspPipeline::processSample(uint16_t adc12bit, bool hwLeadOff, float& out
     int64_t sinceLast = static_cast<int64_t>(peakIdx_) - lastRPeakIdx_;
     bool isTWave = (lastRPeakIdx_ > 0) &&
                    (sinceLast < TWAVE_WINDOW_SAMPLES) &&
-                   (peakVal_ < 0.45f * lastRPeakSlope_);
+                   (peakVal_ < 0.35f * lastRPeakSlope_);
     if (isTWave) {
       // Reject tall T-wave so it never creates fake short RR intervals
       npki_ = 0.125f * peakVal_ + 0.875f * npki_;

@@ -69,7 +69,7 @@ private:
   float    lastRPeakSlope_ = 0.0f;
   int64_t  lastRPeakIdx_ = -1000;
   static constexpr int REFRACTORY_SAMPLES = 60; // 240 ms @ 250 Hz
-  static constexpr int TWAVE_WINDOW_SAMPLES = 90; // 360 ms T-wave slope check window
+  static constexpr int TWAVE_WINDOW_SAMPLES = 75; // 300 ms T-wave slope check window
 
   // SQA & scale-invariant motion gate state
   float     sqaFiltEnergy_ = 0.0f;
