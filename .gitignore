@@ -10,6 +10,10 @@ firmware/esp32s3_ecg_detector/managed_components/
 firmware/esp32s3_ecg_detector/dependencies.lock
 firmware/esp32s3_ecg_detector/sdkconfig.esp32s3_*
 firmware/esp32s3_ecg_detector/sdkconfig.xiao_*
+cardiopatch_5class_reliable/firmware/components
+cardiopatch_5class_reliable/firmware/managed_components
+cardiopatch_5class_reliable/firmware/dependencies.lock
+cardiopatch_5class_reliable/firmware/sdkconfig.*
 
 # Raw Colab download archive / extracted staging folder
 cardiopatch_espdl_artifacts.zip
