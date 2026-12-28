@@ -141,10 +141,11 @@ void AlarmTriageEngine::evaluateBeat(
     if (seg.seg300[i] < tMin) tMin = seg.seg300[i];
     if (seg.seg300[i] > tMax) tMax = seg.seg300[i];
   }
-  bool tInverted   = (baseMean - tMin) > (tMax - baseMean) + 0.14f;
-  bool stElevated  = (stMean - baseMean) > 0.095f;
-  bool isWideQrs   = (qrsWideCount >= 18);
-  bool isPremature = (rrCount_ >= 4) && (static_cast<float>(seg.rrMs) < meanRr * 0.84f);
+  bool tInverted      = (baseMean - tMin) > (tMax - baseMean) + 0.14f;
+  bool stElevated     = (stMean - baseMean) > 0.095f;
+  bool isWideQrs      = (qrsWideCount >= 16);
+  bool isPrematurePvc = (winN >= 4) && (static_cast<float>(seg.rrMs) < meanRr * 0.85f);
+  bool isPrematureApb = (winN >= 5) && (static_cast<float>(seg.rrMs) < meanRr * 0.76f);
   // True AFib has persistent beat-to-beat irregularity (>=3 jumps >12%), not a single HR step change
   bool isIrregular = (winN >= 6) && (rrCv > 0.16f) && (irregPairs >= 3);
 
@@ -153,7 +154,7 @@ void AlarmTriageEngine::evaluateBeat(
     cls = RHYTHM_VTACH;
   } else if (currentHrBpm_ <= 49.0f) {
     cls = RHYTHM_BRADY;
-  } else if (isIrregular && !isWideQrs && mae > theta * 0.75f && currentHrBpm_ > 85.0f) {
+  } else if (isIrregular && !isWideQrs && mae > theta * 0.75f && currentHrBpm_ > 60.0f) {
     cls = RHYTHM_AFIB;
   } else if (stElevated && !tInverted && (aeAnomaly || mae > theta * 0.75f)) {
     cls = RHYTHM_ST_DEV;
@@ -161,14 +162,14 @@ void AlarmTriageEngine::evaluateBeat(
     bool prev2Ectopic = (classCount_ >= 2) &&
       (classHist_[classCount_ - 2] == RHYTHM_PVC || classHist_[classCount_ - 2] == RHYTHM_BIGEMINY);
     bool prev1Normal = (classCount_ >= 1) && (classHist_[classCount_ - 1] == RHYTHM_NSR);
-    if (isPremature || prev2Ectopic) {
+    if (isPrematurePvc || prev2Ectopic) {
       cls = (prev1Normal && prev2Ectopic) ? RHYTHM_BIGEMINY : RHYTHM_PVC;
     } else {
       cls = RHYTHM_LBBB;
     }
   } else if (currentHrBpm_ >= 122.0f) {
     cls = RHYTHM_TACHY;
-  } else if (isPremature && !isWideQrs) {
+  } else if (isPrematureApb && !isWideQrs) {
     cls = RHYTHM_APB;
   } else if (aeAnomaly) {
     cls = RHYTHM_PVC;
