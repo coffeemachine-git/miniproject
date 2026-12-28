@@ -2,16 +2,16 @@
  * CardioPatch Mobile Companion Controller
  */
 
-import { CardioTransport } from './transport.js?v=4';
-import { EcgScopeChart, AutoencoderChart } from './charts.js?v=5';
+import { CardioTransport } from './transport.js?v=9';
+import { EcgScopeChart, AutoencoderChart } from './charts.js?v=9';
 import {
   encodePowerModeCmd,
   encodeThetaCmd,
   encodeResetCountersCmd,
   encodeInputSourceCmd
-} from './protocol.js?v=4';
-import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js?v=4';
-import { exportClinicalPdfReport } from './pdf_report.js?v=4';
+} from './protocol.js?v=9';
+import { EcgSynthesizer, RHYTHM_PRESETS } from './ecg_synthesizer.js?v=9';
+import { exportClinicalPdfReport } from './pdf_report.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 

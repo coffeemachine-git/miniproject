@@ -160,7 +160,7 @@ void AlarmTriageEngine::evaluateBeat(
   bool isIrregular = (winN >= 6) && (rrCv > 0.16f) && (irregPairs >= 3) && !altBigeminyRr;
 
   RhythmClass cls = RHYTHM_NSR;
-  if ((currentHrBpm_ >= 150.0f && isWideQrs) || (currentHrBpm_ >= 175.0f && aeAnomaly)) {
+  if (currentHrBpm_ >= 150.0f && (aeAnomaly || isWideQrs)) {
     cls = RHYTHM_VTACH;
   } else if (currentHrBpm_ <= 49.0f) {
     cls = RHYTHM_BRADY;

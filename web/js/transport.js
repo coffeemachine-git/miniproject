@@ -14,8 +14,8 @@ import {
   TRIAGE_LABELS,
   RHYTHM_NAMES,
   RHYTHM_SHORT
-} from './protocol.js?v=4';
-import { EcgSynthesizer, evaluateBeatMorphology } from './ecg_synthesizer.js?v=4';
+} from './protocol.js?v=9';
+import { EcgSynthesizer, evaluateBeatMorphology } from './ecg_synthesizer.js?v=9';
 
 export class CardioTransport {
   constructor({ onPacket, onStatus }) {
