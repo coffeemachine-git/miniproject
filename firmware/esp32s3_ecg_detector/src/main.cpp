@@ -12,6 +12,7 @@
 #include <esp_wifi.h>
 #include <driver/gpio.h>
 #include <driver/rtc_io.h>
+#include <NimBLEDevice.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -48,7 +49,9 @@ static volatile uint16_t  gLastRpaUv     = 1000;
 static volatile float     gChipTempC     = 0.0f;
 static volatile uint8_t   gThermalLevel  = 0; // 0=normal, 1=throttle (>=80C), 2=cutoff (>=90C)
 static constexpr uint32_t INACTIVITY_SLEEP_MS = 300000UL; // 5 minutes of AD8232 inactivity
-static volatile uint32_t  gLastActiveMs  = 0;
+static constexpr int      PIN_BOOT_BUTTON     = 0;        // Built-in B (Boot) button on XIAO ESP32S3 (active LOW)
+static volatile uint32_t  gLastActiveMs       = 0;
+static uint32_t           gBootMs             = 0;
 
 #ifdef USE_WIFI_WEB_SERVER
 static temperature_sensor_handle_t gTempSensor = nullptr;
@@ -240,7 +243,13 @@ static void dspAcquisitionTask(void* /*pv*/) {
       xQueueSend(gSegmentQueue, &segMsg, 0);
     }
 
-    if (gInputSource == INPUT_BLE_INJECT || gDsp.getSqaStatus() == SQA_CLEAN || segReady) {
+    // Only keep awake for active Test Signal OR a real clean physiological heartbeat from AD8232
+    bool cleanHeartbeat = segReady &&
+                          (segMsg.sqaStatus == SQA_CLEAN) &&
+                          !segMsg.segmentCorrupted &&
+                          (segMsg.rrMs >= 300) &&
+                          (segMsg.rrMs <= 1800);
+    if (gInputSource == INPUT_BLE_INJECT || cleanHeartbeat) {
       gLastActiveMs = millis();
     }
 
@@ -363,18 +372,32 @@ static void tinyMlInferenceTask(void* /*pv*/) {
   }
 }
 
-static void enterUltraLowPowerSleep() {
-  Serial.println("[POWER] 5 min AD8232 inactivity -> entering deep sleep (press B or R button to wake)");
+static void enterUltraLowPowerSleep(const char* reason) {
+  Serial.printf("[POWER] %s -> entering deep sleep (press B or R button to wake)\n", reason);
   Serial.flush();
 
-  digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+  // 3 quick LED blinks to confirm entering sleep
+  for (int i = 0; i < 3; ++i) {
+    digitalWrite(PIN_STATUS_LED, STATUS_LED_ON);
+    vTaskDelay(pdMS_TO_TICKS(60));
+    digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+    vTaskDelay(pdMS_TO_TICKS(60));
+  }
+
+  // Wait for Boot button release so holding it down doesn't trigger immediate wakeup
+  while (digitalRead(PIN_BOOT_BUTTON) == LOW) {
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+  vTaskDelay(pdMS_TO_TICKS(150));
+
   if (PIN_AFE_SDN >= 0) {
-    // Shut down AD8232 analog front-end and hold SDN LOW during deep sleep
     digitalWrite(PIN_AFE_SDN, LOW);
     gpio_hold_en(static_cast<gpio_num_t>(PIN_AFE_SDN));
     gpio_deep_sleep_hold_en();
   }
 
+  // Cleanly stop BLE & Wi-Fi radios before deep sleep
+  NimBLEDevice::deinit(true);
   esp_wifi_stop();
 
   // Wake on built-in Boot button (GPIO 0, active LOW); Reset button (R) also wakes natively
@@ -388,6 +411,8 @@ static void enterUltraLowPowerSleep() {
 
 void setup() {
   Serial.begin(115200);
+  rtc_gpio_deinit(GPIO_NUM_0);
+  pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
   if (PIN_AFE_SDN >= 0) {
     gpio_deep_sleep_hold_dis();
     gpio_hold_dis(static_cast<gpio_num_t>(PIN_AFE_SDN));
@@ -404,8 +429,15 @@ void setup() {
     digitalWrite(PIN_AFE_SDN, HIGH); // Enable AD8232 / MAX30003 AFE
   }
   pinMode(PIN_STATUS_LED, OUTPUT);
-  digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
-  gLastActiveMs = millis();
+  // 2 quick blinks on wake/boot so power-on is immediately visible
+  for (int i = 0; i < 2; ++i) {
+    digitalWrite(PIN_STATUS_LED, STATUS_LED_ON);
+    delay(80);
+    digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+    delay(80);
+  }
+  gBootMs = millis();
+  gLastActiveMs = gBootMs;
 
   gDsp.init();
   gAutoencoder.init();
@@ -437,42 +469,70 @@ void setup() {
 }
 
 void loop() {
-  // Thermal safety monitor (high thresholds: 80C throttle, 90C emergency cutoff)
-#ifdef USE_WIFI_WEB_SERVER
-  if (gTempSensor != nullptr) {
-    float tC = 0.0f;
-    if (temperature_sensor_get_celsius(gTempSensor, &tC) == ESP_OK) {
-      gChipTempC = tC;
-      uint8_t prev = gThermalLevel;
-      uint8_t next = prev;
-      if (prev == 0) {
-        if (tC >= TEMP_CUTOFF_ON_C) next = 2;
-        else if (tC >= TEMP_THROTTLE_ON_C) next = 1;
-      } else if (prev == 1) {
-        if (tC >= TEMP_CUTOFF_ON_C) next = 2;
-        else if (tC <= TEMP_THROTTLE_OFF_C) next = 0;
-      } else {
-        if (tC <= TEMP_CUTOFF_OFF_C) next = (tC >= TEMP_THROTTLE_ON_C) ? 1 : 0;
+  static uint32_t lastThermalMs = 0;
+  static uint32_t lastBlinkMs   = 0;
+  static bool     ledPulseOn    = false;
+  static uint8_t  btnLowTicks   = 0;
+
+  uint32_t now = millis();
+
+  // Single-click Boot button (B / GPIO 0) to put board to sleep (ignore first 1.5s after wake)
+  if ((now - gBootMs) > 1500UL) {
+    if (digitalRead(PIN_BOOT_BUTTON) == LOW) {
+      if (btnLowTicks < 10) btnLowTicks++;
+      if (btnLowTicks == 2) { // ~50 ms debounced press
+        enterUltraLowPowerSleep("Boot button pressed");
       }
-      gThermalLevel = next;
-      gWifi.setThermalState(tC, next);
-      if (next != prev) {
-        Serial.printf("[THERMAL] Chip temp %.1fC -> throttle level %u\n", tC, static_cast<unsigned>(next));
-      }
+    } else {
+      btnLowTicks = 0;
     }
   }
-#endif
+
   // Auto ultra-low-power deep sleep after 5 minutes of AD8232 inactivity
-  if (gInputSource == INPUT_HW_ADC && (millis() - gLastActiveMs) >= INACTIVITY_SLEEP_MS) {
-    enterUltraLowPowerSleep();
+  if (gInputSource == INPUT_HW_ADC && (now - gLastActiveMs) >= INACTIVITY_SLEEP_MS) {
+    enterUltraLowPowerSleep("5 min AD8232 inactivity");
   }
 
-  if (gTriage.getLastTriage() != TRIAGE_RETAIN) {
-    digitalWrite(PIN_STATUS_LED, STATUS_LED_ON);
-    vTaskDelay(pdMS_TO_TICKS(120));
-    digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
-    vTaskDelay(pdMS_TO_TICKS(1880));
-  } else {
-    vTaskDelay(pdMS_TO_TICKS(2000));
+  // Thermal safety monitor every 2s (high thresholds: 80C throttle, 90C emergency cutoff)
+  if ((now - lastThermalMs) >= 2000UL) {
+    lastThermalMs = now;
+#ifdef USE_WIFI_WEB_SERVER
+    if (gTempSensor != nullptr) {
+      float tC = 0.0f;
+      if (temperature_sensor_get_celsius(gTempSensor, &tC) == ESP_OK) {
+        gChipTempC = tC;
+        uint8_t prev = gThermalLevel;
+        uint8_t next = prev;
+        if (prev == 0) {
+          if (tC >= TEMP_CUTOFF_ON_C) next = 2;
+          else if (tC >= TEMP_THROTTLE_ON_C) next = 1;
+        } else if (prev == 1) {
+          if (tC >= TEMP_CUTOFF_ON_C) next = 2;
+          else if (tC <= TEMP_THROTTLE_OFF_C) next = 0;
+        } else {
+          if (tC <= TEMP_CUTOFF_OFF_C) next = (tC >= TEMP_THROTTLE_ON_C) ? 1 : 0;
+        }
+        gThermalLevel = next;
+        gWifi.setThermalState(tC, next);
+        if (next != prev) {
+          Serial.printf("[THERMAL] Chip temp %.1fC -> throttle level %u\n", tC, static_cast<unsigned>(next));
+        }
+      }
+    }
+#endif
   }
+
+  // Non-blocking 2-second LED power heartbeat (solid ON when urgent alert active)
+  if (gTriage.getLastTriage() != TRIAGE_RETAIN) {
+    if (!ledPulseOn && (now - lastBlinkMs) >= 2000UL) {
+      ledPulseOn = true;
+      lastBlinkMs = now;
+      digitalWrite(PIN_STATUS_LED, STATUS_LED_ON);
+    } else if (ledPulseOn && (now - lastBlinkMs) >= 120UL) {
+      ledPulseOn = false;
+      digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
+    }
+  }
+
+  vTaskDelay(pdMS_TO_TICKS(25));
 }
