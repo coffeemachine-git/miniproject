@@ -368,10 +368,12 @@ static void enterUltraLowPowerSleep() {
   Serial.flush();
 
   digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
-  // Shut down AD8232 analog front-end and hold SDN LOW during deep sleep
-  digitalWrite(PIN_AFE_SDN, LOW);
-  gpio_hold_en(static_cast<gpio_num_t>(PIN_AFE_SDN));
-  gpio_deep_sleep_hold_en();
+  if (PIN_AFE_SDN >= 0) {
+    // Shut down AD8232 analog front-end and hold SDN LOW during deep sleep
+    digitalWrite(PIN_AFE_SDN, LOW);
+    gpio_hold_en(static_cast<gpio_num_t>(PIN_AFE_SDN));
+    gpio_deep_sleep_hold_en();
+  }
 
   esp_wifi_stop();
 
@@ -386,8 +388,10 @@ static void enterUltraLowPowerSleep() {
 
 void setup() {
   Serial.begin(115200);
-  gpio_deep_sleep_hold_dis();
-  gpio_hold_dis(static_cast<gpio_num_t>(PIN_AFE_SDN));
+  if (PIN_AFE_SDN >= 0) {
+    gpio_deep_sleep_hold_dis();
+    gpio_hold_dis(static_cast<gpio_num_t>(PIN_AFE_SDN));
+  }
 
   analogReadResolution(12);
   analogSetAttenuation(ADC_11db);
@@ -395,8 +399,10 @@ void setup() {
 
   pinMode(PIN_LEAD_OFF_PLUS, INPUT_PULLDOWN);
   pinMode(PIN_LEAD_OFF_MINUS, INPUT_PULLDOWN);
-  pinMode(PIN_AFE_SDN, OUTPUT);
-  digitalWrite(PIN_AFE_SDN, HIGH); // Enable AD8232 / MAX30003 AFE
+  if (PIN_AFE_SDN >= 0) {
+    pinMode(PIN_AFE_SDN, OUTPUT);
+    digitalWrite(PIN_AFE_SDN, HIGH); // Enable AD8232 / MAX30003 AFE
+  }
   pinMode(PIN_STATUS_LED, OUTPUT);
   digitalWrite(PIN_STATUS_LED, STATUS_LED_OFF);
   gLastActiveMs = millis();
